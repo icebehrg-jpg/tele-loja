@@ -1,0 +1,24 @@
+# Dependências e builds
+node_modules/
+dist/
+build/
+
+# Feeds baixados manualmente (podem ter vários MB)
+*.feed.xml
+kalunga_datafeed*.xml
+
+# Logs
+*.log
+npm-debug.log*
+
+# Ambiente e segredos
+.env
+.env.*
+
+# Sistema operacional / editores
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+.idea/

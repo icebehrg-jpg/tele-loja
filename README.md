@@ -1,4 +1,4 @@
-# Consulta de Produtos · Kalunga (mockup funcional)
+# Tele-loja · Consulta de produtos Kalunga
 
 Substitui as telas legadas "Consulta a Produtos" e "Consulta de Produtos" por uma interface única.
 Abre direto na tela de consulta: busca no topo, **filtros em menus logo abaixo** (departamento, marca, preço,
@@ -14,7 +14,7 @@ Stack: HTML + CSS + JavaScript puro (sem build) sobre **Bootstrap 5.3** e Bootst
 
 | Modo | Comando | Catálogo |
 |---|---|---|
-| **Recomendado** | `node server/proxy.mjs` → http://localhost:8080 | Feed **ao vivo** do Merchant Center (via proxy, sem CORS) |
+| **Recomendado** | `npm start` (ou `node server/proxy.mjs`) → http://localhost:8080 | Feed **ao vivo** do Merchant Center (via proxy, sem CORS) |
 | Duplo clique no `index.html` | — | Catálogo demo; dá para **arrastar o XML** do feed para a tela |
 | Qualquer servidor estático | `npx serve .` | Tenta direto → cai no demo; upload de XML funciona |
 
@@ -26,6 +26,8 @@ Stack: HTML + CSS + JavaScript puro (sem build) sobre **Bootstrap 5.3** e Bootst
 ## Estrutura
 
 ```
+.gitignore / .gitattributes / .editorconfig   Configuração do repositório
+package.json            `npm start` sobe o servidor local (Node 18+, sem dependências)
 index.html              Layout (header, busca, filtros, resultados, detalhe, modais)
 css/app.css             Tokens, grid de layout, componentes, responsivo, impressão
 js/config.js            URL do feed, ordem das fontes, cache, regras de parcelamento
@@ -88,3 +90,10 @@ O painel mostra apenas **loja e quantidade**, com a "minha loja" (escolhida no t
 busca por loja e a opção "só com estoque". Os números hoje são **simulados** (`js/stock-service.js`), gerados a
 partir do código do produto e da loja, então o mesmo item sempre mostra os mesmos valores. Para ligar ao ERP, troque `forProduct(p)` por uma chamada
 à API mantendo o formato `{ rows:[{store, qty, status}], total, withStock }`.
+
+## Publicar no GitHub Pages
+
+Em **Settings → Pages**, escolha a branch `main` e a pasta `/ (root)`. A página abre direto do `index.html`.
+O Pages só serve arquivos estáticos, então lá não há o `/api/feed`: a tela abre com o catálogo de
+demonstração e o XML do feed pode ser carregado pelo menu de catálogo (ícone de banco de dados) ou arrastado para a tela.
+Para o feed ao vivo, hospede o `server/proxy.mjs` (ou um endpoint equivalente no ERP).

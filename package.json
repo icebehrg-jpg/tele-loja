@@ -1,0 +1,14 @@
+{
+  "name": "tele-loja-consulta-produtos",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Consulta de produtos Kalunga a partir do feed do Google Merchant Center: busca por código, EAN, marca, descrição e referência, filtros, resumo do item e estoque por loja.",
+  "type": "module",
+  "scripts": {
+    "start": "node server/proxy.mjs",
+    "dev": "node --watch server/proxy.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
