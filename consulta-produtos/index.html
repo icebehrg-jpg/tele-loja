@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="pt-BR" data-bs-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Consulta de produtos · Kalunga</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://img.kalunga.com.br">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="css/app.css">
+  <script>/* tema antes do primeiro paint */
+    try { const t = JSON.parse(localStorage.getItem('klg:theme')); if (t) document.documentElement.dataset.bsTheme = t; } catch {}
+  </script>
+</head>
+<body>
+  <a class="visually-hidden-focusable skip-link" href="#searchInput">Ir para a busca</a>
+
+  <!-- ===================== HEADER ===================== -->
+  <header class="app-header">
+    <a class="brand" href="./" aria-label="Kalunga, consulta de produtos">
+      <img src="https://erp.kalunga.com.br/Content/img/logo-kalunga-branco.png" alt="Kalunga" height="28" decoding="async">
+      <span class="brand-sub">Consulta de produtos</span>
+    </a>
+    <div class="header-actions">
+      <label class="store-pick" title="Minha loja: aparece primeiro no estoque">
+        <i class="bi bi-shop" aria-hidden="true"></i>
+        <select id="myStore" class="form-select form-select-sm" aria-label="Minha loja"></select>
+      </label>
+      <div class="dropdown">
+        <button class="hbtn" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Catálogo" aria-label="Catálogo"><i class="bi bi-database"></i></button>
+        <div class="dropdown-menu dropdown-menu-end catalog-menu">
+          <div class="px-3 py-2 small" id="feedInfo">Carregando…</div>
+          <hr class="dropdown-divider">
+          <button class="dropdown-item" id="reloadFeed" type="button"><i class="bi bi-arrow-clockwise me-2"></i>Atualizar catálogo</button>
+          <label class="dropdown-item mb-0" for="feedFile" role="button"><i class="bi bi-upload me-2"></i>Carregar XML do feed</label>
+          <button class="dropdown-item" id="loadDemo" type="button"><i class="bi bi-box-seam me-2"></i>Usar catálogo de demonstração</button>
+        </div>
+      </div>
+      <button class="hbtn" id="themeToggle" type="button" title="Alternar tema claro/escuro" aria-label="Alternar tema"><i class="bi bi-moon-stars"></i></button>
+      <button class="hbtn d-none d-md-inline-flex" type="button" data-bs-toggle="modal" data-bs-target="#shortcutsModal" title="Atalhos de teclado (?)" aria-label="Atalhos de teclado"><i class="bi bi-keyboard"></i></button>
+    </div>
+  </header>
+
+  <!-- ===================== BUSCA + FILTROS ===================== -->
+  <section class="command" id="command" aria-label="Pesquisa de produtos">
+    <div class="command-inner">
+
+      <div class="search-row">
+        <div class="mode-tabs" role="tablist" aria-label="Tipo de pesquisa" id="modeTabs">
+          <button type="button" role="tab" data-mode="all" aria-selected="true">Tudo</button>
+          <button type="button" role="tab" data-mode="id" aria-selected="false">Código</button>
+          <button type="button" role="tab" data-mode="gtin" aria-selected="false">EAN</button>
+          <button type="button" role="tab" data-mode="brand" aria-selected="false">Marca</button>
+          <button type="button" role="tab" data-mode="desc" aria-selected="false">Descrição</button>
+          <button type="button" role="tab" data-mode="mpn" aria-selected="false">Referência</button>
+        </div>
+        <form id="searchForm" class="search-box" role="search" autocomplete="off" novalidate>
+          <i class="bi bi-search search-ico" aria-hidden="true"></i>
+          <input id="searchInput" type="search" class="search-input" inputmode="search" spellcheck="false"
+                 placeholder="Ex.: 389620, 7891360660695, Epson, papel A4, T296420BR"
+                 aria-label="Texto a pesquisar" aria-controls="results">
+          <kbd class="search-kbd d-none d-md-inline-block" aria-hidden="true">Enter</kbd>
+          <button class="search-btn" type="submit">Pesquisar</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Filtros no topo -->
+    <div class="filterbar" id="filterbar" role="toolbar" aria-label="Filtros">
+      <div class="dropdown">
+        <button class="fbtn" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" id="btnDept">
+          Departamento <span class="fcount" hidden></span><i class="bi bi-chevron-down"></i></button>
+        <div class="dropdown-menu fmenu" aria-labelledby="btnDept">
+          <div class="fmenu-list" id="menuDept"></div>
+        </div>
+      </div>
+      <div class="dropdown">
+        <button class="fbtn" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" id="btnBrand">
+          Marca <span class="fcount" hidden></span><i class="bi bi-chevron-down"></i></button>
+        <div class="dropdown-menu fmenu" aria-labelledby="btnBrand">
+          <input type="search" class="form-control form-control-sm mb-2" id="brandSearch" placeholder="Filtrar marcas" aria-label="Filtrar marcas">
+          <div class="fmenu-list" id="menuBrand"></div>
+        </div>
+      </div>
+      <div class="dropdown">
+        <button class="fbtn" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" id="btnPrice">
+          Preço <span class="fcount" hidden></span><i class="bi bi-chevron-down"></i></button>
+        <div class="dropdown-menu fmenu fmenu-price" aria-labelledby="btnPrice">
+          <div class="d-flex flex-wrap gap-1 mb-2" id="pricePresets">
+            <button type="button" class="fpreset" data-min="" data-max="20">Até R$ 20</button>
+            <button type="button" class="fpreset" data-min="20" data-max="100">R$ 20 a 100</button>
+            <button type="button" class="fpreset" data-min="100" data-max="500">R$ 100 a 500</button>
+            <button type="button" class="fpreset" data-min="500" data-max="">Acima de R$ 500</button>
+          </div>
+          <div class="d-flex gap-2 align-items-center">
+            <input id="fMin" class="form-control form-control-sm" type="number" min="0" step="0.01" placeholder="Mínimo" aria-label="Preço mínimo">
+            <span>a</span>
+            <input id="fMax" class="form-control form-control-sm" type="number" min="0" step="0.01" placeholder="Máximo" aria-label="Preço máximo">
+          </div>
+          <div class="d-flex justify-content-between mt-2">
+            <button type="button" class="btn btn-link btn-sm px-0" id="priceClear">Limpar</button>
+            <button type="button" class="btn btn-primary btn-sm" id="priceApply">Aplicar</button>
+          </div>
+        </div>
+      </div>
+      <input type="checkbox" class="btn-check" id="fInStock" autocomplete="off">
+      <label class="fbtn fbtn-toggle" for="fInStock"><i class="bi bi-check2"></i> Disponível no site <span class="fcount-inline" id="inStockCount"></span></label>
+
+      <button class="fclear" type="button" id="clearFilters" hidden>Limpar filtros</button>
+
+      <div class="filterbar-end">
+        <span class="result-count" id="resultCount" aria-live="polite"></span>
+        <span id="feedStatus" class="feed-status" aria-live="polite"></span>
+        <select id="sortSelect" class="form-select form-select-sm fsort" aria-label="Ordenar por">
+          <option value="rel">Mais relevantes</option>
+          <option value="priceAsc">Menor preço</option>
+          <option value="priceDesc">Maior preço</option>
+          <option value="name">Nome de A a Z</option>
+          <option value="stock">Maior estoque no site</option>
+        </select>
+        <div class="viewswitch" role="group" aria-label="Visualização">
+          <input type="radio" class="btn-check" name="view" id="viewList" value="list" autocomplete="off">
+          <label for="viewList" title="Lista"><i class="bi bi-list"></i></label>
+          <input type="radio" class="btn-check" name="view" id="viewGrid" value="grid" autocomplete="off">
+          <label for="viewGrid" title="Grade"><i class="bi bi-grid"></i></label>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div id="sourceBanner" class="source-banner" hidden></div>
+
+  <!-- ===================== ÁREA DE TRABALHO ===================== -->
+  <main class="workspace" id="workspace">
+    <section class="results-pane" aria-label="Resultados">
+      <div id="resultsScroller" class="results-scroller" tabindex="-1">
+        <div id="results" class="results" role="listbox" aria-label="Produtos encontrados"></div>
+        <div id="sentinel" class="sentinel" aria-hidden="true"></div>
+        <div id="emptyState" class="empty-state" hidden></div>
+      </div>
+    </section>
+
+    <aside id="detail" class="offcanvas-xxl offcanvas-end detail-pane" tabindex="-1" aria-label="Detalhe do produto">
+      <div class="offcanvas-header d-xxl-none">
+        <h2 class="offcanvas-title h6 mb-0">Detalhe do produto</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#detail" aria-label="Fechar"></button>
+      </div>
+      <div class="offcanvas-body" id="detailBody"></div>
+    </aside>
+  </main>
+
+  <!-- ===================== RESUMO (Alt+W) ===================== -->
+  <div class="modal fade" id="quickModal" tabindex="-1" aria-labelledby="quickTitle" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable modal-fullscreen-lg-down">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="modal-title" id="quickTitle">Resumo do produto</h2>
+          <div class="ms-auto d-flex gap-1 me-2">
+            <button class="btn btn-sm btn-light border" id="quickPrev" type="button" title="Anterior (←)" aria-label="Produto anterior"><i class="bi bi-chevron-left"></i></button>
+            <button class="btn btn-sm btn-light border" id="quickNext" type="button" title="Próximo (→)" aria-label="Próximo produto"><i class="bi bi-chevron-right"></i></button>
+          </div>
+          <button type="button" class="btn-close ms-0" data-bs-dismiss="modal" aria-label="Fechar"></button>
+        </div>
+        <div class="modal-body" id="quickBody"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== ATALHOS ===================== -->
+  <div class="modal fade" id="shortcutsModal" tabindex="-1" aria-labelledby="shortcutsTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header"><h2 class="modal-title" id="shortcutsTitle">Atalhos de teclado</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button></div>
+        <div class="modal-body">
+          <table class="table table-sm align-middle mb-0 shortcuts">
+            <tbody>
+              <tr><td><kbd>/</kbd> ou <kbd>F2</kbd></td><td>Ir para a busca</td></tr>
+              <tr><td><kbd>Enter</kbd></td><td>Pesquisar; repetido, abre o resumo do item selecionado</td></tr>
+              <tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>PgUp</kbd> <kbd>PgDn</kbd></td><td>Navegar nos resultados</td></tr>
+              <tr><td><kbd>Alt</kbd> + <kbd>W</kbd></td><td>Resumo do produto (foto, descrição, EAN)</td></tr>
+              <tr><td><kbd>Alt</kbd> + <kbd>N</kbd></td><td>Nova consulta (limpa busca e resultados)</td></tr>
+              <tr><td><kbd>Alt</kbd> + <kbd>1</kbd> a <kbd>6</kbd></td><td>Tudo, Código, EAN, Marca, Descrição, Referência</td></tr>
+              <tr><td><kbd>Esc</kbd></td><td>Limpar o campo de busca</td></tr>
+            </tbody>
+          </table>
+          <p class="small text-body-secondary mt-3 mb-0"><i class="bi bi-upc-scan me-1"></i>Com leitor de código de barras, basta bipar: o EAN é pesquisado e o item abre sozinho.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <input type="file" id="feedFile" accept=".xml,text/xml,application/xml" hidden>
+  <div id="dropZone" class="drop-zone" hidden><div><i class="bi bi-filetype-xml"></i><p>Solte o XML do feed para carregar o catálogo</p></div></div>
+  <div class="toast-container position-fixed bottom-0 start-0 p-3" id="toastStack"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" defer></script>
+  <script src="js/config.js" defer></script>
+  <script src="js/utils.js" defer></script>
+  <script src="js/stores.js" defer></script>
+  <script src="js/feed-parser.js" defer></script>
+  <script src="data/sample-feed.js" defer></script>
+  <script src="js/feed-service.js" defer></script>
+  <script src="js/search-engine.js" defer></script>
+  <script src="js/stock-service.js" defer></script>
+  <script src="js/barcode.js" defer></script>
+  <script src="js/app.js" defer></script>
+</body>
+</html>
