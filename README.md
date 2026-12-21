@@ -2,7 +2,7 @@
 
 Substitui as telas legadas "Consulta a Produtos" e "Consulta de Produtos" por uma tela única, sem janelas:
 busca no topo com **filtros em menus logo abaixo** (departamento, marca, preço, disponível no site, ordenação),
-**lista compacta à esquerda** e o **produto completo à direita**: foto com zoom e galeria, código de barras,
+**lista compacta à esquerda** e o **produto completo à direita**: foto com zoom e galeria,
 preço, disponibilidade, estoque da rede e da minha loja, códigos com cópia em um clique, **descrição** e
 **estoque nas lojas (loja e quantidade)**, cada um com rolagem própria. Clique ou ↑ ↓ trocam o produto na hora.
 **Alt+W** expande o produto em tela cheia. Nada é listado até o Enter.
@@ -40,7 +40,6 @@ js/feed.worker.js       Download com progresso + parse fora da thread de UI
 js/feed-service.js      Cache IndexedDB → proxy → direto → demo; upload de XML
 js/search-engine.js     Índices O(1) código/EAN, busca por tokens, ranking, facetas
 js/stock-service.js     Estoque nas lojas SIMULADO e determinístico (contrato pronto p/ API)
-js/barcode.js           EAN-13 / UPC-A em SVG
 js/app.js               Controlador de UI (estado, render, eventos, teclado)
 data/sample-feed.js     Catálogo demo no mesmo formato do feed (fallback offline)
 data/sample-feed.xml    O mesmo demo como XML, para testar o upload
@@ -52,7 +51,7 @@ server/proxy.mjs        Servidor estático + /api/feed
 | Campo do feed | Uso |
 |---|---|
 | `g:id` | Código Kalunga (busca exata O(1)) |
-| `g:gtin` | EAN (busca exata, aceita com/sem zeros; código de barras SVG no painel do produto) |
+| `g:gtin` | EAN (busca exata, aceita com/sem zeros) |
 | `g:brand` / `g:manufacturer` | Marca (busca + faceta) |
 | `g:mpn` | Referência do fabricante (busca ignora espaços/hífens: `t296 420br` acha `T296420BR`) |
 | `title` | Descrição; o final `PT 500 FL` (com ou sem traço) vira **Embalagem** |

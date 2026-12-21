@@ -1,7 +1,7 @@
 /* =========================================================================
  * App — controlador de UI
  *  • Tela única: lista compacta à esquerda, produto completo à direita
- *    (foto, preço, códigos, código de barras, descrição e estoque por loja).
+ *    (foto, preço, códigos, descrição e estoque por loja).
  *  • Nada é listado até o Enter. O catálogo carrega em segundo plano
  *    (worker + cache IndexedDB); um Enter antecipado fica na fila.
  *  • Filtros na barra superior, aplicados sobre o resultado da busca.
@@ -294,14 +294,14 @@
   function rowHtml(p, i) {
     const m = state.mode, all = m === 'all';
     const st = siteStock(p);
+    const [int, dec] = p.price.toFixed(2).split('.');
     return `<div class="row-p${i === state.sel ? ' is-selected' : ''}" role="option" id="opt-${i}" data-idx="${i}" aria-selected="${i === state.sel}">
-      <img class="thumb" src="${esc(imgOf(p))}" alt="" loading="lazy" decoding="async" width="48" height="48">
+      <img class="thumb" src="${esc(imgOf(p))}" alt="" loading="lazy" decoding="async" width="40" height="40">
       <div class="min-w-0">
-        <p class="p-name">${hl(p.name, all || m === 'desc')}</p>
-        <div class="p-codes"><span>Cód. <b>${hl(p.id, all || m === 'id')}</b></span><span>EAN ${hl(p.gtin, all || m === 'gtin')}</span>${p.mpn && p.mpn !== p.id ? `<span>Ref. ${hl(p.mpn, all || m === 'mpn')}</span>` : ''}</div>
-        <div class="p-meta"><b>${hl(p.brand, all || m === 'brand')}</b>${p.emb ? `<span>${esc(p.emb)}</span>` : ''}<span><span class="dot ${st.cls}"></span>${st.text}</span></div>
+        <p class="p-name">${hl(p.name, all || m === 'desc' || m === 'brand')}</p>
+        <div class="p-codes"><span class="dot ${st.cls}" title="${st.text}"></span>Cód. <b>${hl(p.id, all || m === 'id')}</b>${m === 'gtin' ? `<span class="ms-2">EAN ${hl(p.gtin, true)}</span>` : ''}${m === 'mpn' ? `<span class="ms-2">Ref. ${hl(p.mpn, true)}</span>` : ''}</div>
       </div>
-      ${priceHtml(p)}
+      <div class="row-price"><span class="cur">R$</span>${fmtInt(+int)}<span class="dec">,${dec}</span></div>
     </div>`;
   }
 
@@ -390,65 +390,58 @@
     const mine = stock.rows.find((r) => r.store.code === state.myStore);
     const st = siteStock(p);
     const imgs = imagesOf(p);
-    const svg = Barcode.ean13Svg(p.gtin);
     const focus = el.body.classList.contains('focus-detail');
     el.detailBody.innerHTML = `<article class="pd" data-id="${esc(p.id)}">
-      <header class="pd-head">
-        <div class="pd-gallery">
-          <div class="pd-img" id="pdImg"><img src="${esc(imgs[Math.min(state.imgIdx, imgs.length - 1)])}" alt="${esc(p.name)}" decoding="async"></div>
-          <div class="pd-barcode" title="Código de barras de venda">${svg || `<span class="no-ean">${p.gtin ? 'EAN fora do padrão EAN-13' : 'Sem EAN no feed'}</span>`}</div>
-          ${imgs.length > 1 ? `<div class="pd-thumbs">${imgs.map((u, i) => `<button type="button" data-img="${i}" aria-current="${i === state.imgIdx}" aria-label="Foto ${i + 1}"><img src="${esc(u)}" alt="" loading="lazy"></button>`).join('')}</div>` : ''}
-        </div>
-
-        <div class="pd-info">
-          <div class="pd-topline">
-            <div class="pd-crumb" title="${esc(p.path.join(' › '))}">${esc(p.path.join(' › ') || p.dept)}</div>
-            <div class="pd-tools">
-              <button class="tbtn" data-nav="-1" title="Produto anterior (↑)" aria-label="Produto anterior" ${state.sel <= 0 ? 'disabled' : ''}><i class="bi bi-chevron-up"></i></button>
-              <button class="tbtn" data-nav="1" title="Próximo produto (↓)" aria-label="Próximo produto" ${state.sel >= state.results.length - 1 ? 'disabled' : ''}><i class="bi bi-chevron-down"></i></button>
-              <button class="tbtn d-none d-xl-inline-flex" data-act="focus" title="${focus ? 'Mostrar a lista' : 'Expandir o produto'} (Alt+W)"><i class="bi bi-${focus ? 'layout-sidebar' : 'arrows-angle-expand'}"></i></button>
-              <button class="tbtn" data-copy="${esc(`${p.id} - ${p.name} - ${fmtBRL(p.price)}`)}" title="Copiar código, nome e preço"><i class="bi bi-clipboard"></i></button>
-              ${p.link ? `<a class="tbtn" href="${esc(p.link)}" target="_blank" rel="noopener" title="Abrir no site"><i class="bi bi-box-arrow-up-right"></i> Site</a>` : ''}
-            </div>
+      <div class="pd-main">
+        <header class="pd-head card-s">
+          <div class="pd-gallery">
+            <div class="pd-img" id="pdImg"><img src="${esc(imgs[Math.min(state.imgIdx, imgs.length - 1)])}" alt="${esc(p.name)}" decoding="async"></div>
+            ${imgs.length > 1 ? `<div class="pd-thumbs">${imgs.map((u, i) => `<button type="button" data-img="${i}" aria-current="${i === state.imgIdx}" aria-label="Foto ${i + 1}"><img src="${esc(u)}" alt="" loading="lazy"></button>`).join('')}</div>` : ''}
           </div>
-          <h2 class="pd-title">${esc(p.name)}</h2>
-          <div class="pd-brand"><span>Marca <b>${esc(p.brand || '—')}</b></span>${p.emb ? `<span>Embalagem <b>${esc(p.emb)}</b></span>` : ''}</div>
-
-          <div class="pd-buy">
-            ${priceHtml(p, { large: true })}
-            <div class="pd-avail">
-              <span><span class="dot ${st.cls}"></span>${st.text}</span>
-              <span><i class="bi bi-shop me-1"></i><strong>${fmtInt(stock.total)} un</strong> em ${stock.withStock} lojas</span>
-              ${mine ? `<span class="mine"><i class="bi bi-star-fill me-1 text-primary"></i>Loja ${esc(state.myStore)}: <strong>${fmtInt(mine.qty)} un</strong></span>` : ''}
+          <div class="pd-info">
+            <div class="pd-topline">
+              <div class="pd-crumb" title="${esc(p.path.join(' › '))}">${esc(p.path.join(' › ') || p.dept)}</div>
+              <div class="pd-tools">
+                <button class="tbtn" data-nav="-1" title="Produto anterior (↑)" aria-label="Produto anterior" ${state.sel <= 0 ? 'disabled' : ''}><i class="bi bi-chevron-up"></i></button>
+                <button class="tbtn" data-nav="1" title="Próximo produto (↓)" aria-label="Próximo produto" ${state.sel >= state.results.length - 1 ? 'disabled' : ''}><i class="bi bi-chevron-down"></i></button>
+                <button class="tbtn d-none d-xl-inline-flex" data-act="focus" title="${focus ? 'Mostrar a lista' : 'Expandir o produto'} (Alt+W)"><i class="bi bi-${focus ? 'layout-sidebar' : 'arrows-angle-expand'}"></i></button>
+                <button class="tbtn" data-copy="${esc(`${p.id} - ${p.name} - ${fmtBRL(p.price)}`)}" title="Copiar código, nome e preço"><i class="bi bi-clipboard"></i></button>
+                ${p.link ? `<a class="tbtn" href="${esc(p.link)}" target="_blank" rel="noopener" title="Abrir no site"><i class="bi bi-box-arrow-up-right"></i> Site</a>` : ''}
+              </div>
             </div>
+            <h2 class="pd-title">${esc(p.name)}</h2>
+            <div class="pd-buy">
+              ${priceHtml(p, { large: true })}
+              <div class="pd-avail">
+                <span><span class="dot ${st.cls}"></span>${st.text}</span>
+                <span><i class="bi bi-shop me-1"></i><strong>${fmtInt(stock.total)} un</strong> em ${stock.withStock} lojas${mine ? `<span class="mine ms-2"><i class="bi bi-star-fill me-1 text-primary"></i>Loja ${esc(state.myStore)}: <strong>${fmtInt(mine.qty)} un</strong></span>` : ''}</span>
+              </div>
+            </div>
+            <dl class="pd-codes">
+              ${codeCell('Código', p.id)}${codeCell('EAN', p.gtin)}${codeCell('Referência', p.mpn)}
+              ${plainCell('Marca', p.brand)}${plainCell('Embalagem', p.emb)}${plainCell('Peso', p.weight)}
+            </dl>
           </div>
+        </header>
 
-          <dl class="pd-codes">
-            ${codeCell('Código Kalunga', p.id)}${codeCell('EAN', p.gtin)}${codeCell('Referência', p.mpn)}
-            ${plainCell('Embalagem', p.emb)}${plainCell('Peso para frete', p.weight)}${plainCell('Departamento', p.dept)}
-          </dl>
-        </div>
-      </header>
-
-      <div class="pd-body">
-        <section class="card-s" aria-label="Descrição">
+        <section class="card-s pd-desc-card" aria-label="Descrição">
           <div class="card-s-head"><h3>Descrição</h3></div>
           <div class="pd-desc">${formatDescription(p.desc)}</div>
         </section>
-
-        <section class="card-s" aria-label="Estoque nas lojas">
-          <div class="card-s-head"><h3>Estoque nas lojas</h3><span>${fmtInt(stock.total)} un em ${stock.withStock} lojas</span></div>
-          <div class="stock-tools">
-            <input type="search" class="form-control form-control-sm" id="stockSearch" placeholder="Buscar loja" value="${esc(state.stockView.text)}" aria-label="Buscar loja">
-            <div class="form-check form-switch mb-0 text-nowrap small">
-              <input class="form-check-input" type="checkbox" role="switch" id="stockOnly" ${state.stockView.onlyWith ? 'checked' : ''}>
-              <label class="form-check-label" for="stockOnly">Só com estoque</label>
-            </div>
-          </div>
-          <div class="stock-row stock-head"><span>Loja</span><span>Quantidade</span></div>
-          <div class="stock-list" id="stockList">${stockListHtml(stock)}</div>
-        </section>
       </div>
+
+      <section class="card-s pd-stock" aria-label="Estoque nas lojas">
+        <div class="card-s-head"><h3>Estoque nas lojas</h3><span>${fmtInt(stock.total)} un em ${stock.withStock} lojas</span></div>
+        <div class="stock-tools">
+          <input type="search" class="form-control form-control-sm" id="stockSearch" placeholder="Buscar loja" value="${esc(state.stockView.text)}" aria-label="Buscar loja">
+          <div class="form-check form-switch mb-0 text-nowrap small">
+            <input class="form-check-input" type="checkbox" role="switch" id="stockOnly" ${state.stockView.onlyWith ? 'checked' : ''}>
+            <label class="form-check-label" for="stockOnly">Só com estoque</label>
+          </div>
+        </div>
+        <div class="stock-row stock-head"><span>Loja</span><span>Quantidade</span></div>
+        <div class="stock-list" id="stockList">${stockListHtml(stock)}</div>
+      </section>
     </article>`;
   }
 
