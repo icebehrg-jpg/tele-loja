@@ -1,10 +1,10 @@
 # Tele-loja · Consulta de produtos Kalunga
 
 Substitui as telas legadas "Consulta a Produtos" e "Consulta de Produtos" por uma tela única, sem janelas:
-busca no topo com **filtros em menus logo abaixo** (departamento, marca, preço, disponível no site, ordenação),
-**lista compacta à esquerda** e o **produto completo à direita**: foto com zoom e galeria,
-preço, disponibilidade, estoque da rede e da minha loja, códigos com cópia em um clique, **descrição** e
-**estoque nas lojas (loja e quantidade)**, cada um com rolagem própria. Clique ou ↑ ↓ trocam o produto na hora.
+um campo de busca no topo, **lista compacta à esquerda** (nome, código e preço, com o total de resultados) e o
+**produto completo à direita**: foto com zoom e galeria, preço, campos de código, EAN, referência, marca,
+embalagem e peso (código, EAN e referência copiam em um clique), **descrição** e **estoque nas lojas
+(loja e quantidade)** em coluna de altura inteira. Clique ou ↑ ↓ trocam o produto na hora.
 **Alt+W** expande o produto em tela cheia. Nada é listado até o Enter.
 
 Tipografia: Archivo (Google Fonts). Cores: azul Kalunga como única cor de marca sobre cinzas frios;
@@ -30,7 +30,7 @@ Stack: HTML + CSS + JavaScript puro (sem build) sobre **Bootstrap 5.3** e Bootst
 ```
 .gitignore / .gitattributes / .editorconfig   Configuração do repositório
 package.json            `npm start` sobe o servidor local (Node 18+, sem dependências)
-index.html              Layout (header, busca, filtros, resultados, detalhe, modais)
+index.html              Layout (header, busca, lista, painel do produto)
 css/app.css             Tokens, grid de layout, componentes, responsivo, impressão
 js/config.js            URL do feed, ordem das fontes, cache, regras de parcelamento
 js/utils.js             normalize (sem acento), highlight, debounce, PRNG, máscaras, toast
@@ -38,7 +38,7 @@ js/stores.js            210 lojas (código, UF, cidade, região) — gerado da l
 js/feed-parser.js       Parser Atom/RSS g: sem DOMParser (roda no worker e no main thread)
 js/feed.worker.js       Download com progresso + parse fora da thread de UI
 js/feed-service.js      Cache IndexedDB → proxy → direto → demo; upload de XML
-js/search-engine.js     Índices O(1) código/EAN, busca por tokens, ranking, facetas
+js/search-engine.js     Índices O(1) código/EAN, busca por tokens, ranking
 js/stock-service.js     Estoque nas lojas SIMULADO e determinístico (contrato pronto p/ API)
 js/app.js               Controlador de UI (estado, render, eventos, teclado)
 data/sample-feed.js     Catálogo demo no mesmo formato do feed (fallback offline)
@@ -52,32 +52,31 @@ server/proxy.mjs        Servidor estático + /api/feed
 |---|---|
 | `g:id` | Código Kalunga (busca exata O(1)) |
 | `g:gtin` | EAN (busca exata, aceita com/sem zeros) |
-| `g:brand` / `g:manufacturer` | Marca (busca + faceta) |
+| `g:brand` / `g:manufacturer` | Marca (busca e painel) |
 | `g:mpn` | Referência do fabricante (busca ignora espaços/hífens: `t296 420br` acha `T296420BR`) |
 | `title` | Descrição; o final `PT 500 FL` (com ou sem traço) vira **Embalagem** |
 | `description` | Bloco Descrição, com listas e seções formatadas |
 | `g:image_link`, `g:additional_image_link` | Foto principal e galeria (até 8), com zoom |
 | `g:price`, `g:installment` | Preço e parcelamento |
 | `g:quantity`, `g:availability` | Disponibilidade no site |
-| `g:product_type` | Departamento (faceta) e trilha de categorias |
+| `g:product_type` | Trilha de categorias no painel |
 | `g:shipping_weight`, `link` | Ficha técnica e "Ver no site" |
 
 ## Busca
 
 - A pesquisa só roda no **Enter** (ou no botão Pesquisar). O catálogo é baixado em segundo plano ao abrir
   a página, sem exibir nada; se o Enter vier antes de terminar, a busca espera e roda sozinha.
-- Uma nova pesquisa limpa os filtros, porque as marcas e departamentos disponíveis dependem do resultado.
-- **Tudo** (padrão): número de 1–7 dígitos tenta o código; 8/12/13/14 dígitos tenta o EAN; o restante
+- A busca procura em todos os campos ao mesmo tempo: número de 1–7 dígitos tenta o código; 8/12/13/14 dígitos tenta o EAN; o restante
   busca todos os termos (E lógico) em código, EAN, descrição, marca, referência e categoria.
 - Ignora acentos e maiúsculas/minúsculas; destaca os termos encontrados.
 - **Leitor de código de barras**: o bipe envia o EAN + Enter → o item é localizado, o painel abre e o campo
   fica selecionado para o próximo bipe.
-- A URL guarda a busca (`?q=epson&modo=brand`), então dá para compartilhar uma consulta.
+- A URL guarda a busca (`?q=epson`), então dá para compartilhar uma consulta.
 
 ## Atalhos
 
 `/` ou `F2` buscar · `↑ ↓ PgUp PgDn` trocar de produto · **`Alt+W` produto em tela cheia** (`Esc` volta) ·
-`Alt+N` nova consulta · `Alt+1…6` tipo de pesquisa · `Esc` limpar o campo · `?` ajuda
+`Alt+N` nova consulta · `Esc` limpar o campo · `?` ajuda
 
 O endereço guarda a busca e o produto aberto (`?q=chamex&id=474100`), então dá para mandar o link de um item.
 

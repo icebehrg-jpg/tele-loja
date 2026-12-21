@@ -50,14 +50,6 @@
     <div class="command-inner">
 
       <div class="search-row">
-        <div class="mode-tabs" role="tablist" aria-label="Tipo de pesquisa" id="modeTabs">
-          <button type="button" role="tab" data-mode="all" aria-selected="true">Tudo</button>
-          <button type="button" role="tab" data-mode="id" aria-selected="false">Código</button>
-          <button type="button" role="tab" data-mode="gtin" aria-selected="false">EAN</button>
-          <button type="button" role="tab" data-mode="brand" aria-selected="false">Marca</button>
-          <button type="button" role="tab" data-mode="desc" aria-selected="false">Descrição</button>
-          <button type="button" role="tab" data-mode="mpn" aria-selected="false">Referência</button>
-        </div>
         <form id="searchForm" class="search-box" role="search" autocomplete="off" novalidate>
           <i class="bi bi-search search-ico" aria-hidden="true"></i>
           <input id="searchInput" type="search" class="search-input" inputmode="search" spellcheck="false"
@@ -69,61 +61,6 @@
       </div>
     </div>
 
-    <!-- Filtros no topo -->
-    <div class="filterbar" id="filterbar" role="toolbar" aria-label="Filtros">
-      <div class="dropdown">
-        <button class="fbtn" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" id="btnDept">
-          Departamento <span class="fcount" hidden></span><i class="bi bi-chevron-down"></i></button>
-        <div class="dropdown-menu fmenu" aria-labelledby="btnDept">
-          <div class="fmenu-list" id="menuDept"></div>
-        </div>
-      </div>
-      <div class="dropdown">
-        <button class="fbtn" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" id="btnBrand">
-          Marca <span class="fcount" hidden></span><i class="bi bi-chevron-down"></i></button>
-        <div class="dropdown-menu fmenu" aria-labelledby="btnBrand">
-          <input type="search" class="form-control form-control-sm mb-2" id="brandSearch" placeholder="Filtrar marcas" aria-label="Filtrar marcas">
-          <div class="fmenu-list" id="menuBrand"></div>
-        </div>
-      </div>
-      <div class="dropdown">
-        <button class="fbtn" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" id="btnPrice">
-          Preço <span class="fcount" hidden></span><i class="bi bi-chevron-down"></i></button>
-        <div class="dropdown-menu fmenu fmenu-price" aria-labelledby="btnPrice">
-          <div class="d-flex flex-wrap gap-1 mb-2" id="pricePresets">
-            <button type="button" class="fpreset" data-min="" data-max="20">Até R$ 20</button>
-            <button type="button" class="fpreset" data-min="20" data-max="100">R$ 20 a 100</button>
-            <button type="button" class="fpreset" data-min="100" data-max="500">R$ 100 a 500</button>
-            <button type="button" class="fpreset" data-min="500" data-max="">Acima de R$ 500</button>
-          </div>
-          <div class="d-flex gap-2 align-items-center">
-            <input id="fMin" class="form-control form-control-sm" type="number" min="0" step="0.01" placeholder="Mínimo" aria-label="Preço mínimo">
-            <span>a</span>
-            <input id="fMax" class="form-control form-control-sm" type="number" min="0" step="0.01" placeholder="Máximo" aria-label="Preço máximo">
-          </div>
-          <div class="d-flex justify-content-between mt-2">
-            <button type="button" class="btn btn-link btn-sm px-0" id="priceClear">Limpar</button>
-            <button type="button" class="btn btn-primary btn-sm" id="priceApply">Aplicar</button>
-          </div>
-        </div>
-      </div>
-      <input type="checkbox" class="btn-check" id="fInStock" autocomplete="off">
-      <label class="fbtn fbtn-toggle" for="fInStock"><i class="bi bi-check2"></i> Disponível no site <span class="fcount-inline" id="inStockCount"></span></label>
-
-      <button class="fclear" type="button" id="clearFilters" hidden>Limpar filtros</button>
-
-      <div class="filterbar-end">
-        <span class="result-count" id="resultCount" aria-live="polite"></span>
-        <span id="feedStatus" class="feed-status" aria-live="polite"></span>
-        <select id="sortSelect" class="form-select form-select-sm fsort" aria-label="Ordenar por">
-          <option value="rel">Mais relevantes</option>
-          <option value="priceAsc">Menor preço</option>
-          <option value="priceDesc">Maior preço</option>
-          <option value="name">Nome de A a Z</option>
-          <option value="stock">Maior estoque no site</option>
-        </select>
-      </div>
-    </div>
   </section>
 
   <div id="sourceBanner" class="source-banner" hidden></div>
@@ -131,6 +68,7 @@
   <!-- ===================== ÁREA DE TRABALHO ===================== -->
   <main class="workspace" id="workspace">
     <section class="results-pane" aria-label="Resultados">
+      <div class="results-head" id="resultCount" aria-live="polite"></div>
       <div id="resultsScroller" class="results-scroller" tabindex="-1">
         <div id="results" class="results" role="listbox" aria-label="Produtos encontrados"></div>
         <div id="sentinel" class="sentinel" aria-hidden="true"></div>
@@ -162,7 +100,6 @@
               <tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>PgUp</kbd> <kbd>PgDn</kbd></td><td>Trocar de produto (o painel atualiza na hora)</td></tr>
               <tr><td><kbd>Alt</kbd> + <kbd>W</kbd></td><td>Expandir o produto em tela cheia (repita para voltar)</td></tr>
               <tr><td><kbd>Alt</kbd> + <kbd>N</kbd></td><td>Nova consulta (limpa busca e resultados)</td></tr>
-              <tr><td><kbd>Alt</kbd> + <kbd>1</kbd> a <kbd>6</kbd></td><td>Tudo, Código, EAN, Marca, Descrição, Referência</td></tr>
               <tr><td><kbd>Esc</kbd></td><td>Limpar o campo de busca</td></tr>
             </tbody>
           </table>

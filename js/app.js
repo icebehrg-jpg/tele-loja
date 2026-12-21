@@ -1,10 +1,10 @@
 /* =========================================================================
  * App — controlador de UI
- *  • Tela única: lista compacta à esquerda, produto completo à direita
- *    (foto, preço, códigos, descrição e estoque por loja).
- *  • Nada é listado até o Enter. O catálogo carrega em segundo plano
+ *  • Tela única: busca no topo, lista compacta à esquerda, produto completo
+ *    à direita (foto, preço, códigos, descrição e estoque por loja).
+ *  • A busca procura em código, EAN, marca, descrição e referência ao mesmo
+ *    tempo e só roda no Enter. O catálogo carrega em segundo plano
  *    (worker + cache IndexedDB); um Enter antecipado fica na fila.
- *  • Filtros na barra superior, aplicados sobre o resultado da busca.
  *  • Estado único → render por template string → delegação de eventos.
  * ========================================================================= */
 (() => {
@@ -16,38 +16,20 @@
   const PLACEHOLDER = 'data:image/svg+xml;utf8,' + encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#f1f3f6"/><path d="M18 44l9-12 7 8 5-6 7 10z" fill="#cfd5de"/><circle cx="25" cy="24" r="4" fill="#cfd5de"/></svg>');
 
-  const MODE_KEYS = ['all', 'id', 'gtin', 'brand', 'desc', 'mpn'];
-  const PLACEHOLDERS = {
-    all: 'Código, EAN, marca, descrição ou referência',
-    id: 'Código Kalunga, ex.: 389620',
-    gtin: 'EAN ou código de barras, ex.: 7891360660695',
-    brand: 'Marca, ex.: Faber-Castell',
-    desc: 'Descrição, ex.: papel couché A4',
-    mpn: 'Referência do fabricante, ex.: T296420BR'
-  };
-
   /* ---------------- Estado ---------------- */
   const state = {
-    items: [], engine: null, ready: false, pending: false,
-    q: '', mode: 'all', lastRun: null,
-    filters: { inStock: false, brands: new Set(), depts: new Set(), min: null, max: null },
-    sort: 'rel',
-    results: [], tokens: [], facets: null, rendered: 0, sel: -1, imgIdx: 0,
+    items: [], engine: null, ready: false, pending: false, catalogCount: 0,
+    q: '', results: [], tokens: [], rendered: 0, sel: -1, imgIdx: 0, initialId: null,
     myStore: U.store.get('myStore', '0162'),
-    stockView: { onlyWith: false, text: '' },
-    brandText: ''
+    stockView: { onlyWith: false, text: '' }
   };
 
   /* ---------------- Elementos ---------------- */
   const el = {
     body: document.body,
-    form: $('#searchForm'), input: $('#searchInput'), tabs: $('#modeTabs'),
-    feedStatus: $('#feedStatus'), feedInfo: $('#feedInfo'), banner: $('#sourceBanner'),
+    form: $('#searchForm'), input: $('#searchInput'),
+    feedInfo: $('#feedInfo'), banner: $('#sourceBanner'), count: $('#resultCount'),
     scroller: $('#resultsScroller'), results: $('#results'), sentinel: $('#sentinel'), empty: $('#emptyState'),
-    filterbar: $('#filterbar'), count: $('#resultCount'), sort: $('#sortSelect'), clear: $('#clearFilters'),
-    menuDept: $('#menuDept'), menuBrand: $('#menuBrand'), brandSearch: $('#brandSearch'),
-    btnDept: $('#btnDept'), btnBrand: $('#btnBrand'), btnPrice: $('#btnPrice'),
-    fMin: $('#fMin'), fMax: $('#fMax'), fInStock: $('#fInStock'), inStockCount: $('#inStockCount'),
     detail: $('#detail'), detailBody: $('#detailBody'), myStore: $('#myStore'),
     file: $('#feedFile'), drop: $('#dropZone')
   };
@@ -65,38 +47,33 @@
     const n = Math.min(C.maxInstallments, Math.floor(p.price / C.minInstallmentValue));
     return n >= 2 ? `${n}x de ${fmtBRL(p.price / n)} sem juros` : 'à vista';
   }
-  function priceHtml(p, { large = false } = {}) {
-    const [int, dec] = p.price.toFixed(2).split('.');
-    return `<div class="price${large ? ' is-lg' : ''}" aria-label="Preço ${fmtBRL(p.price)}">
-      <div class="price-val"><span class="cur">R$</span><span class="int">${fmtInt(+int)}</span><span class="dec">,${dec}</span></div>
-      <div class="price-sub">${installments(p)}</div>
-    </div>`;
-  }
   function siteStock(p) {
     if (!p.avail || (p.qty != null && p.qty <= 0)) return { cls: 'out', text: 'Indisponível no site' };
     if (p.qty == null) return { cls: 'ok', text: 'Disponível no site' };
     return { cls: p.qty <= 5 ? 'low' : 'ok', text: `${fmtInt(p.qty)} un no site` };
   }
+  const splitPrice = (v) => { const [int, dec] = v.toFixed(2).split('.'); return [fmtInt(+int), dec]; };
+
+  /* =====================================================================
+   * Contador (único elemento acima da lista)
+   * ===================================================================== */
+  const spin = '<span class="spinner-border spinner-border-sm me-2"></span>';
+  function renderCount(html) { el.count.innerHTML = html; }
 
   /* =====================================================================
    * Catálogo (segundo plano)
    * ===================================================================== */
-  const spin = '<span class="spinner-border spinner-border-sm"></span>';
-  const setStatus = (html) => { el.feedStatus.innerHTML = html; };
-
   function onProgress(p) {
-    if (p.stage === 'parse') return setStatus(`${spin} Organizando produtos`);
-    if (p.stage === 'fetch') return setStatus(`${spin} Baixando catálogo`);
-    if (p.stage === 'read') return setStatus(`${spin} Lendo arquivo`);
-    if (p.loaded) {
-      const mb = (p.loaded / 1048576).toFixed(1).replace('.', ',');
-      setStatus(`${spin} Baixando catálogo, ${mb} MB${p.total ? ` (${Math.round((p.loaded / p.total) * 100)}%)` : ''}`);
-    }
+    if (state.q) return; // com busca em andamento, o contador mostra a espera
+    if (p.stage === 'parse') return renderCount(`${spin}Organizando produtos`);
+    if (p.stage === 'fetch') return renderCount(`${spin}Baixando catálogo`);
+    if (p.stage === 'read') return renderCount(`${spin}Lendo arquivo`);
+    if (p.loaded) renderCount(`${spin}Baixando catálogo, ${(p.loaded / 1048576).toFixed(1).replace('.', ',')} MB`);
   }
 
   async function loadFeed(opts = {}) {
     state.ready = false;
-    setStatus(`${spin} Preparando catálogo`);
+    if (!state.q) renderCount(`${spin}Preparando catálogo`);
     try {
       const res = opts.file ? await FeedService.loadFile(opts.file, onProgress)
         : opts.demo ? demoCatalog()
@@ -105,7 +82,7 @@
       if (opts.file || opts.demo || opts.force) U.toast(`Catálogo carregado: ${fmtInt(res.items.length)} produtos`, 'success', 'database-check');
     } catch (e) {
       console.error(e);
-      setStatus('<span class="dot out"></span> Catálogo indisponível <a href="#" data-action="retry-feed">tentar de novo</a>');
+      renderCount('Catálogo indisponível. <a href="#" data-action="retry-feed">Tentar de novo</a>');
     }
   }
 
@@ -118,9 +95,9 @@
     state.items = res.items;
     state.engine = new SearchEngine(res.items);
     state.ready = true;
+    state.catalogCount = res.items.length;
     const labels = { live: 'Catálogo atualizado', cache: 'Catálogo em cache', file: 'Catálogo do arquivo XML', demo: 'Catálogo de demonstração' };
     const when = res.meta?.updated ? U.fmtDate(res.meta.updated) : U.fmtDate(res.savedAt);
-    setStatus(`<span class="dot ${res.source === 'demo' ? 'low' : 'ok'}"></span> ${fmtInt(res.items.length)} produtos no catálogo`);
     el.feedInfo.innerHTML = `<div class="fw-semibold">${labels[res.source]}</div>
       <div class="text-body-secondary">${fmtInt(res.items.length)} produtos</div>
       <div class="text-body-secondary">Feed gerado em ${esc(when)}</div>
@@ -137,20 +114,19 @@
         </span>`;
     }
     if (state.pending || state.q) { state.pending = false; runSearch({ autoOpen: true }); }
+    else renderCount(`${fmtInt(state.catalogCount)} produtos no catálogo`);
   }
 
   /* =====================================================================
    * Busca (somente no Enter)
    * ===================================================================== */
-  const hasFilters = () => { const f = state.filters; return f.inStock || f.brands.size || f.depts.size || f.min != null || f.max != null; };
-
   function submitSearch() {
     const q = el.input.value.trim();
     if (!q) { el.input.focus(); U.toast('Digite o que deseja pesquisar', 'secondary', 'search'); return; }
     state.q = q;
-    resetFilters(); // marcas e departamentos dependem do novo resultado
     if (!state.ready) {
       state.pending = true;
+      renderCount(`${spin}Carregando catálogo`);
       el.results.innerHTML = ''; el.results.hidden = true;
       el.empty.hidden = false;
       el.empty.innerHTML = '<div class="spinner-border text-primary"></div><strong>Carregando catálogo</strong><span>Sua busca roda assim que terminar.</span>';
@@ -161,9 +137,8 @@
 
   function newSearch() {
     el.input.value = state.q = '';
-    state.results = []; state.sel = -1; state.lastRun = null; state.facets = null;
+    state.results = []; state.sel = -1;
     el.body.classList.remove('focus-detail');
-    resetFilters();
     renderIdle();
     renderDetailEmpty();
     bootstrap.Offcanvas.getInstance(el.detail)?.hide();
@@ -171,29 +146,21 @@
     el.input.focus();
   }
 
-  function runSearch({ keepSel = false, autoOpen = false } = {}) {
+  function runSearch({ autoOpen = false } = {}) {
     if (!state.engine || !state.q) return;
-    const prevId = selected()?.id;
-    const res = state.engine.search({ q: state.q, mode: state.mode, filters: state.filters, sort: state.sort });
+    const res = state.engine.search({ q: state.q, mode: 'all' });
     state.results = res.items;
     state.tokens = res.tokens;
-    state.facets = res.facets;
-    state.lastRun = `${state.mode}|${state.q}`;
+    saveRecent(state.q);
 
-    el.filterbar.classList.remove('is-idle');
-    renderFilters();
-    syncUrl();
-    saveRecent(state.q, state.mode);
-
-    el.count.innerHTML = `<strong>${fmtInt(res.items.length)}</strong> ${res.items.length === 1 ? 'produto' : 'produtos'}`;
+    const n = res.items.length;
+    renderCount(`<strong>${fmtInt(n)}</strong> ${n === 1 ? 'produto encontrado' : 'produtos encontrados'}`);
     renderResults();
 
     let idx = 0;
-    const wantId = (keepSel && prevId) || state.initialId;
-    state.initialId = null;
-    if (wantId) { const i = state.results.findIndex((p) => p.id === wantId); if (i >= 0) idx = i; }
-    if (state.results.length) select(idx, { scroll: false });
-    else { state.sel = -1; renderDetailEmpty(); }
+    if (state.initialId) { const i = state.results.findIndex((p) => p.id === state.initialId); if (i >= 0) idx = i; state.initialId = null; }
+    if (n) select(idx, { scroll: idx > 0 });
+    else { state.sel = -1; renderDetailEmpty(); syncUrl(); }
 
     if (res.exact && autoOpen) {
       if (!isWide()) bootstrap.Offcanvas.getOrCreateInstance(el.detail).show();
@@ -201,107 +168,49 @@
     }
   }
 
-  function setMode(mode, { rerun = true, focus = true } = {}) {
-    state.mode = mode;
-    for (const b of el.tabs.querySelectorAll('[data-mode]')) b.setAttribute('aria-selected', String(b.dataset.mode === mode));
-    el.input.placeholder = PLACEHOLDERS[mode];
-    if (focus) el.input.focus();
-    if (rerun && state.q) runSearch();
-  }
-
   function syncUrl() {
+    if (!state.q) return;
     const sp = new URLSearchParams({ q: state.q });
-    if (state.mode !== 'all') sp.set('modo', state.mode);
     const id = selected()?.id;
     if (id) sp.set('id', id);
     history.replaceState(null, '', `?${sp}`);
   }
 
-  function saveRecent(q, mode) {
-    const list = U.store.get('recent', []).filter((r) => !(r.q === q && r.mode === mode));
-    list.unshift({ q, mode });
+  function saveRecent(q) {
+    const list = U.store.get('recent', []).filter((r) => (r.q ?? r) !== q).map((r) => r.q ?? r);
+    list.unshift(q);
     U.store.set('recent', list.slice(0, 6));
   }
 
   function renderIdle() {
-    const recent = U.store.get('recent', []);
-    el.filterbar.classList.add('is-idle');
-    el.count.textContent = '';
+    const recent = U.store.get('recent', []).map((r) => r.q ?? r);
+    renderCount(state.ready ? `${fmtInt(state.catalogCount)} produtos no catálogo` : `${spin}Preparando catálogo`);
     el.results.innerHTML = ''; el.results.hidden = true;
     el.empty.hidden = false;
     el.empty.innerHTML = `<i class="bi bi-upc-scan"></i>
       <strong>Digite ou bipe o produto e pressione Enter</strong>
-      <span>Use as abas para limitar a pesquisa a código, EAN, marca, descrição ou referência.</span>
-      ${recent.length ? `<div class="recent">${recent.map((r) => `<button type="button" data-q="${esc(r.q)}" data-mode="${r.mode}"><i class="bi bi-clock-history me-1"></i>${esc(r.q)}${r.mode !== 'all' ? `<span>${SearchEngine.MODES[r.mode]}</span>` : ''}</button>`).join('')}</div>` : ''}`;
-  }
-
-  /* =====================================================================
-   * Filtros (barra superior)
-   * ===================================================================== */
-  function resetFilters() {
-    state.filters = { inStock: false, brands: new Set(), depts: new Set(), min: null, max: null };
-    state.brandText = '';
-    el.fInStock.checked = false; el.fMin.value = ''; el.fMax.value = ''; el.brandSearch.value = '';
-    for (const b of [el.btnDept, el.btnBrand, el.btnPrice]) setBtnCount(b, 0);
-    el.clear.hidden = true;
-  }
-
-  function optionList(kind, map, set, text = '') {
-    const nt = U.normalize(text);
-    const entries = [...map.entries()].sort((a, b) => b[1] - a[1]);
-    for (const s of set) if (!map.has(s)) entries.unshift([s, 0]);
-    const list = entries.filter(([n]) => !nt || U.normalize(n).includes(nt));
-    if (!list.length) return '<div class="small text-body-secondary p-2">Nada encontrado.</div>';
-    return list.map(([name, n]) => `<label class="fopt"><input class="form-check-input" type="checkbox" data-facet="${kind}" value="${esc(name)}" ${set.has(name) ? 'checked' : ''}><span class="lbl" title="${esc(name)}">${esc(name || 'Sem nome')}</span><span class="cnt">${fmtInt(n)}</span></label>`).join('');
-  }
-
-  function setBtnCount(btn, n, text) {
-    const c = btn.querySelector('.fcount');
-    c.hidden = !n; c.textContent = n ? (text || n) : '';
-    btn.classList.toggle('is-active', !!n);
-  }
-
-  function renderFilters() {
-    const f = state.facets; if (!f) return;
-    const { filters } = state;
-    el.menuDept.innerHTML = optionList('dept', f.depts, filters.depts);
-    el.menuBrand.innerHTML = optionList('brand', f.brands, filters.brands, state.brandText);
-    el.inStockCount.textContent = fmtInt(f.inStock);
-    setBtnCount(el.btnDept, filters.depts.size);
-    setBtnCount(el.btnBrand, filters.brands.size);
-    const hasPrice = filters.min != null || filters.max != null;
-    const priceText = filters.min != null && filters.max != null ? `${fmtBRL(filters.min)} a ${fmtBRL(filters.max)}`
-      : filters.min != null ? `a partir de ${fmtBRL(filters.min)}` : `até ${fmtBRL(filters.max)}`;
-    setBtnCount(el.btnPrice, hasPrice ? 1 : 0, priceText);
-    for (const b of document.querySelectorAll('.fpreset')) {
-      b.classList.toggle('is-active', String(filters.min ?? '') === b.dataset.min && String(filters.max ?? '') === b.dataset.max);
-    }
-    el.clear.hidden = !hasFilters();
-  }
-
-  function applyPrice(min, max) {
-    state.filters.min = min === '' || min == null ? null : +min;
-    state.filters.max = max === '' || max == null ? null : +max;
-    el.fMin.value = state.filters.min ?? ''; el.fMax.value = state.filters.max ?? '';
-    runSearch({ keepSel: true });
+      <span>A busca procura em código, EAN, marca, descrição e referência.</span>
+      ${recent.length ? `<div class="recent">${recent.map((q) => `<button type="button" data-q="${esc(q)}"><i class="bi bi-clock-history me-1"></i>${esc(q)}</button>`).join('')}</div>` : ''}`;
   }
 
   /* =====================================================================
    * Lista de resultados (compacta, render incremental)
    * ===================================================================== */
-  const hl = (text, on) => (on ? highlight(text, state.tokens) : esc(text));
-
   function rowHtml(p, i) {
-    const m = state.mode, all = m === 'all';
     const st = siteStock(p);
-    const [int, dec] = p.price.toFixed(2).split('.');
+    const [int, dec] = splitPrice(p.price);
+    const t = state.tokens;
+    // Mostra o EAN/referência na linha só quando foi isso que casou com a busca
+    const q = U.onlyDigits(state.q);
+    const extra = q.length >= 8 && p.gtin.includes(q) ? `<span class="ms-2">EAN ${highlight(p.gtin, t)}</span>`
+      : p.mpn && p.mpn !== p.id && t.some((x) => U.normalize(p.mpn).includes(x)) ? `<span class="ms-2">Ref. ${highlight(p.mpn, t)}</span>` : '';
     return `<div class="row-p${i === state.sel ? ' is-selected' : ''}" role="option" id="opt-${i}" data-idx="${i}" aria-selected="${i === state.sel}">
       <img class="thumb" src="${esc(imgOf(p))}" alt="" loading="lazy" decoding="async" width="40" height="40">
       <div class="min-w-0">
-        <p class="p-name">${hl(p.name, all || m === 'desc' || m === 'brand')}</p>
-        <div class="p-codes"><span class="dot ${st.cls}" title="${st.text}"></span>Cód. <b>${hl(p.id, all || m === 'id')}</b>${m === 'gtin' ? `<span class="ms-2">EAN ${hl(p.gtin, true)}</span>` : ''}${m === 'mpn' ? `<span class="ms-2">Ref. ${hl(p.mpn, true)}</span>` : ''}</div>
+        <p class="p-name">${highlight(p.name, t)}</p>
+        <div class="p-codes"><span class="dot ${st.cls}" title="${st.text}"></span>Cód. <b>${highlight(p.id, t)}</b>${extra}</div>
       </div>
-      <div class="row-price"><span class="cur">R$</span>${fmtInt(+int)}<span class="dec">,${dec}</span></div>
+      <div class="row-price"><span class="cur">R$</span>${int}<span class="dec">,${dec}</span></div>
     </div>`;
   }
 
@@ -312,15 +221,9 @@
     el.empty.hidden = state.results.length > 0;
     el.results.hidden = !state.results.length;
     if (!state.results.length) {
-      const hint = SearchEngine.guessMode(state.q);
       el.empty.innerHTML = `<i class="bi bi-search"></i>
         <strong>Nenhum produto encontrado para “${esc(state.q)}”</strong>
-        <span>Confira a grafia, troque o tipo de pesquisa ou remova filtros.</span>
-        <div class="d-flex gap-2 mt-2 flex-wrap justify-content-center">
-          ${state.mode !== 'all' ? '<button class="btn btn-sm btn-primary" data-action="mode-all">Pesquisar em Tudo</button>' : ''}
-          ${hint && hint !== state.mode ? `<button class="btn btn-sm btn-outline-primary" data-action="mode-${hint}">Pesquisar como ${SearchEngine.MODES[hint]}</button>` : ''}
-          ${hasFilters() ? '<button class="btn btn-sm btn-outline-secondary" data-action="clear-filters">Limpar filtros</button>' : ''}
-        </div>`;
+        <span>Confira a grafia ou tente uma parte do nome, o código ou o EAN.</span>`;
       return;
     }
     appendBatch();
@@ -349,9 +252,8 @@
     if (idx >= state.rendered) appendBatch(idx);
     const prev = document.getElementById(`opt-${state.sel}`);
     if (prev) { prev.classList.remove('is-selected'); prev.setAttribute('aria-selected', 'false'); }
-    const changed = idx !== state.sel;
+    if (idx !== state.sel) state.imgIdx = 0;
     state.sel = idx;
-    if (changed) state.imgIdx = 0;
     const cur = document.getElementById(`opt-${idx}`);
     if (cur) { cur.classList.add('is-selected'); cur.setAttribute('aria-selected', 'true'); if (scroll) cur.scrollIntoView({ block: 'nearest' }); }
     el.input.setAttribute('aria-activedescendant', `opt-${idx}`);
@@ -364,10 +266,14 @@
     el.detailBody.innerHTML = '<div class="empty-state"><i class="bi bi-box-seam"></i><strong>Nenhum produto selecionado</strong><span>Pesquise e escolha um item da lista: foto, preço, códigos, descrição e estoque por loja aparecem aqui.</span></div>';
   }
 
-  const codeCell = (label, value) => `<div class="d-code"><dt>${label}</dt><dd>${value
-    ? `<button class="code-copy" data-copy="${esc(value)}" title="Copiar ${label.toLowerCase()}"><span>${esc(value)}</span><i class="bi bi-copy"></i></button>`
-    : '<span class="text-body-secondary">—</span>'}</dd></div>`;
-  const plainCell = (label, value) => `<div class="d-code"><dt>${label}</dt><dd>${esc(value || '—')}</dd></div>`;
+  /** Campo de código: valor grande; clique copia (os que fazem sentido copiar) */
+  function field(label, value, { copy = false, wide = false } = {}) {
+    const v = value ? esc(value) : '<span class="muted">—</span>';
+    const inner = copy && value
+      ? `<button type="button" class="fv fv-copy" data-copy="${esc(value)}" title="Clique para copiar">${v}<i class="bi bi-copy"></i></button>`
+      : `<span class="fv">${v}</span>`;
+    return `<div class="fld${wide ? ' fld-wide' : ''}"><dt>${label}</dt><dd>${inner}</dd></div>`;
+  }
 
   function formatDescription(text) {
     const plain = (text || '')
@@ -387,10 +293,8 @@
   function renderDetail(p) {
     if (!p) return renderDetailEmpty();
     const stock = StockService.forProduct(p);
-    const mine = stock.rows.find((r) => r.store.code === state.myStore);
-    const st = siteStock(p);
     const imgs = imagesOf(p);
-    const focus = el.body.classList.contains('focus-detail');
+    const [int, dec] = splitPrice(p.price);
     el.detailBody.innerHTML = `<article class="pd" data-id="${esc(p.id)}">
       <div class="pd-main">
         <header class="pd-head card-s">
@@ -399,27 +303,19 @@
             ${imgs.length > 1 ? `<div class="pd-thumbs">${imgs.map((u, i) => `<button type="button" data-img="${i}" aria-current="${i === state.imgIdx}" aria-label="Foto ${i + 1}"><img src="${esc(u)}" alt="" loading="lazy"></button>`).join('')}</div>` : ''}
           </div>
           <div class="pd-info">
-            <div class="pd-topline">
-              <div class="pd-crumb" title="${esc(p.path.join(' › '))}">${esc(p.path.join(' › ') || p.dept)}</div>
-              <div class="pd-tools">
-                <button class="tbtn" data-nav="-1" title="Produto anterior (↑)" aria-label="Produto anterior" ${state.sel <= 0 ? 'disabled' : ''}><i class="bi bi-chevron-up"></i></button>
-                <button class="tbtn" data-nav="1" title="Próximo produto (↓)" aria-label="Próximo produto" ${state.sel >= state.results.length - 1 ? 'disabled' : ''}><i class="bi bi-chevron-down"></i></button>
-                <button class="tbtn d-none d-xl-inline-flex" data-act="focus" title="${focus ? 'Mostrar a lista' : 'Expandir o produto'} (Alt+W)"><i class="bi bi-${focus ? 'layout-sidebar' : 'arrows-angle-expand'}"></i></button>
-                <button class="tbtn" data-copy="${esc(`${p.id} - ${p.name} - ${fmtBRL(p.price)}`)}" title="Copiar código, nome e preço"><i class="bi bi-clipboard"></i></button>
-                ${p.link ? `<a class="tbtn" href="${esc(p.link)}" target="_blank" rel="noopener" title="Abrir no site"><i class="bi bi-box-arrow-up-right"></i> Site</a>` : ''}
-              </div>
-            </div>
+            <div class="pd-crumb" title="${esc(p.path.join(' › '))}">${esc(p.path.join(' › ') || p.dept)}</div>
             <h2 class="pd-title">${esc(p.name)}</h2>
-            <div class="pd-buy">
-              ${priceHtml(p, { large: true })}
-              <div class="pd-avail">
-                <span><span class="dot ${st.cls}"></span>${st.text}</span>
-                <span><i class="bi bi-shop me-1"></i><strong>${fmtInt(stock.total)} un</strong> em ${stock.withStock} lojas${mine ? `<span class="mine ms-2"><i class="bi bi-star-fill me-1 text-primary"></i>Loja ${esc(state.myStore)}: <strong>${fmtInt(mine.qty)} un</strong></span>` : ''}</span>
-              </div>
+            <div class="pd-price" aria-label="Preço ${fmtBRL(p.price)}">
+              <span class="cur">R$</span><span class="int">${int}</span><span class="dec">,${dec}</span>
+              <span class="pd-inst">${installments(p)}</span>
             </div>
-            <dl class="pd-codes">
-              ${codeCell('Código', p.id)}${codeCell('EAN', p.gtin)}${codeCell('Referência', p.mpn)}
-              ${plainCell('Marca', p.brand)}${plainCell('Embalagem', p.emb)}${plainCell('Peso', p.weight)}
+            <dl class="pd-fields">
+              ${field('Código', p.id, { copy: true })}
+              ${field('EAN', p.gtin, { copy: true })}
+              ${field('Referência', p.mpn, { copy: true })}
+              ${field('Marca', p.brand)}
+              ${field('Embalagem', p.emb)}
+              ${field('Peso', p.weight)}
             </dl>
           </div>
         </header>
@@ -469,39 +365,17 @@
     if (!selected()) return;
     if (!isWide()) { bootstrap.Offcanvas.getOrCreateInstance(el.detail).toggle(); return; }
     el.body.classList.toggle('focus-detail');
-    renderDetail(selected());
   }
 
   /* =====================================================================
    * Eventos
    * ===================================================================== */
   function bind() {
-    // Busca
     el.form.addEventListener('submit', (e) => { e.preventDefault(); submitSearch(); });
-    el.tabs.addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b) setMode(b.dataset.mode); });
     el.empty.addEventListener('click', (e) => {
       const b = e.target.closest('[data-q]'); if (!b) return;
-      el.input.value = b.dataset.q; setMode(b.dataset.mode, { rerun: false, focus: false }); submitSearch();
+      el.input.value = b.dataset.q; submitSearch();
     });
-
-    // Filtros
-    el.sort.addEventListener('change', () => { state.sort = el.sort.value; runSearch({ keepSel: true }); });
-    el.fInStock.addEventListener('change', () => { state.filters.inStock = el.fInStock.checked; runSearch({ keepSel: true }); });
-    el.filterbar.addEventListener('change', (e) => {
-      const kind = e.target.dataset.facet; if (!kind) return;
-      const set = kind === 'dept' ? state.filters.depts : state.filters.brands;
-      e.target.checked ? set.add(e.target.value) : set.delete(e.target.value);
-      runSearch({ keepSel: true });
-    });
-    el.brandSearch.addEventListener('input', U.debounce(() => {
-      state.brandText = el.brandSearch.value;
-      if (state.facets) el.menuBrand.innerHTML = optionList('brand', state.facets.brands, state.filters.brands, state.brandText);
-    }, 80));
-    $('#pricePresets').addEventListener('click', (e) => { const b = e.target.closest('.fpreset'); if (b) applyPrice(b.dataset.min, b.dataset.max); });
-    $('#priceApply').addEventListener('click', () => { applyPrice(el.fMin.value, el.fMax.value); bootstrap.Dropdown.getInstance(el.btnPrice)?.hide(); });
-    $('#priceClear').addEventListener('click', () => applyPrice(null, null));
-    for (const inp of [el.fMin, el.fMax]) inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#priceApply').click(); } });
-    el.clear.addEventListener('click', () => { resetFilters(); runSearch({ keepSel: true }); });
 
     // Lista: clique seleciona e mostra o produto (em tela pequena abre o painel)
     el.results.addEventListener('click', (e) => {
@@ -511,16 +385,10 @@
 
     // Painel do produto
     el.detailBody.addEventListener('click', (e) => {
-      const nav = e.target.closest('[data-nav]');
-      if (nav) return select(state.sel + +nav.dataset.nav);
-      if (e.target.closest('[data-act="focus"]')) return toggleFocus();
-      const t = e.target.closest('[data-img]');
-      if (t) {
-        state.imgIdx = +t.dataset.img;
-        const p = selected(); const imgs = imagesOf(p);
-        $('#pdImg img').src = imgs[state.imgIdx];
-        for (const b of el.detailBody.querySelectorAll('[data-img]')) b.setAttribute('aria-current', String(+b.dataset.img === state.imgIdx));
-      }
+      const t = e.target.closest('[data-img]'); if (!t) return;
+      state.imgIdx = +t.dataset.img;
+      $('#pdImg img').src = imagesOf(selected())[state.imgIdx];
+      for (const b of el.detailBody.querySelectorAll('[data-img]')) b.setAttribute('aria-current', String(+b.dataset.img === state.imgIdx));
     });
     el.detailBody.addEventListener('mousemove', (e) => {
       const box = e.target.closest('#pdImg'); if (!box) return;
@@ -531,15 +399,20 @@
     el.detailBody.addEventListener('input', U.debounce((e) => { if (e.target.id === 'stockSearch') { state.stockView.text = e.target.value; refreshStock(); } }, 80));
     el.detailBody.addEventListener('change', (e) => { if (e.target.id === 'stockOnly') { state.stockView.onlyWith = e.target.checked; refreshStock(); } });
 
-    // Copiar / ações gerais
+    // Copiar (com confirmação visual no próprio campo) / ações gerais
     document.addEventListener('click', async (e) => {
       const c = e.target.closest('[data-copy]');
-      if (c) { if (await U.copy(c.dataset.copy)) U.toast(`Copiado: ${c.dataset.copy.slice(0, 60)}`, 'dark', 'clipboard-check'); return; }
+      if (c) {
+        if (await U.copy(c.dataset.copy)) {
+          c.classList.add('is-copied');
+          setTimeout(() => c.classList.remove('is-copied'), 1200);
+          U.toast(`Copiado: ${c.dataset.copy.slice(0, 60)}`, 'dark', 'clipboard-check');
+        }
+        return;
+      }
       const a = e.target.closest('[data-action]')?.dataset.action; if (!a) return;
       e.preventDefault();
       if (a === 'retry-feed') loadFeed({ force: true });
-      if (a === 'clear-filters') { resetFilters(); runSearch(); }
-      if (a.startsWith('mode-')) setMode(a.slice(5));
     });
 
     // Catálogo
@@ -587,11 +460,8 @@
       if (document.querySelector('.modal.show')) return;
 
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
-        const k = e.code;
-        if (k === 'KeyW') { e.preventDefault(); return toggleFocus(); }
-        if (k === 'KeyN') { e.preventDefault(); return newSearch(); }
-        const n = /^Digit([1-6])$/.exec(k);
-        if (n) { e.preventDefault(); return setMode(MODE_KEYS[+n[1] - 1]); }
+        if (e.code === 'KeyW') { e.preventDefault(); return toggleFocus(); }
+        if (e.code === 'KeyN') { e.preventDefault(); return newSearch(); }
       }
       if ((e.key === '/' && !typing) || e.key === 'F2') { e.preventDefault(); el.input.focus(); el.input.select(); return; }
       if (e.key === '?' && !typing) { bootstrap.Modal.getOrCreateInstance('#shortcutsModal').show(); return; }
@@ -613,11 +483,10 @@
     bind();
     renderIdle();
     renderDetailEmpty();
+    el.input.focus();
     const sp = new URLSearchParams(location.search);
-    const modo = sp.get('modo');
-    setMode(modo && SearchEngine.MODES[modo] ? modo : 'all', { rerun: false, focus: true });
-    loadFeed();
     state.initialId = sp.get('id'); // link compartilhado abre no mesmo produto
+    loadFeed();
     if (sp.get('q')) { el.input.value = sp.get('q'); submitSearch(); }
   }
 
