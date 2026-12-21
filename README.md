@@ -1,9 +1,11 @@
 # Tele-loja · Consulta de produtos Kalunga
 
-Substitui as telas legadas "Consulta a Produtos" e "Consulta de Produtos" por uma interface única.
-Abre direto na tela de consulta: busca no topo, **filtros em menus logo abaixo** (departamento, marca, preço,
-disponível no site, ordenação, lista/grade), resultados à esquerda e o detalhe do produto com o
-**estoque nas lojas (loja e quantidade)** à direita. Nada é listado até o Enter. Resumo do item com **Alt+W**.
+Substitui as telas legadas "Consulta a Produtos" e "Consulta de Produtos" por uma tela única, sem janelas:
+busca no topo com **filtros em menus logo abaixo** (departamento, marca, preço, disponível no site, ordenação),
+**lista compacta à esquerda** e o **produto completo à direita**: foto com zoom e galeria, código de barras,
+preço, disponibilidade, estoque da rede e da minha loja, códigos com cópia em um clique, **descrição** e
+**estoque nas lojas (loja e quantidade)**, cada um com rolagem própria. Clique ou ↑ ↓ trocam o produto na hora.
+**Alt+W** expande o produto em tela cheia. Nada é listado até o Enter.
 
 Tipografia: Archivo (Google Fonts). Cores: azul Kalunga como única cor de marca sobre cinzas frios;
 verde, âmbar e cinza apenas para status de estoque.
@@ -50,12 +52,12 @@ server/proxy.mjs        Servidor estático + /api/feed
 | Campo do feed | Uso |
 |---|---|
 | `g:id` | Código Kalunga (busca exata O(1)) |
-| `g:gtin` | EAN (busca exata, aceita com/sem zeros; código de barras SVG no resumo) |
+| `g:gtin` | EAN (busca exata, aceita com/sem zeros; código de barras SVG no painel do produto) |
 | `g:brand` / `g:manufacturer` | Marca (busca + faceta) |
 | `g:mpn` | Referência do fabricante (busca ignora espaços/hífens: `t296 420br` acha `T296420BR`) |
-| `title` | Descrição; o sufixo `- PT 50 FL` vira **Embalagem** e `, MPN, Marca` é removido da exibição |
-| `description` | Texto do resumo (Alt+W), com listas e seções formatadas |
-| `g:image_link` | Foto (lazy loading; placeholder quando não existe) |
+| `title` | Descrição; o final `PT 500 FL` (com ou sem traço) vira **Embalagem** |
+| `description` | Bloco Descrição, com listas e seções formatadas |
+| `g:image_link`, `g:additional_image_link` | Foto principal e galeria (até 8), com zoom |
 | `g:price`, `g:installment` | Preço e parcelamento |
 | `g:quantity`, `g:availability` | Disponibilidade no site |
 | `g:product_type` | Departamento (faceta) e trilha de categorias |
@@ -75,8 +77,10 @@ server/proxy.mjs        Servidor estático + /api/feed
 
 ## Atalhos
 
-`/` ou `F2` buscar · `↑ ↓ PgUp PgDn` navegar · `Enter` repetido abre o resumo · **`Alt+W` resumo** ·
+`/` ou `F2` buscar · `↑ ↓ PgUp PgDn` trocar de produto · **`Alt+W` produto em tela cheia** (`Esc` volta) ·
 `Alt+N` nova consulta · `Alt+1…6` tipo de pesquisa · `Esc` limpar o campo · `?` ajuda
+
+O endereço guarda a busca e o produto aberto (`?q=chamex&id=474100`), então dá para mandar o link de um item.
 
 ## Desempenho (feed sintético de 7,3 MB / 6.380 itens, Node)
 

@@ -34,7 +34,7 @@
     };
   })();
 
-  const CACHE_KEY = 'feed:v1';
+  const CACHE_KEY = 'feed:v2'; // v2: embalagem sem traço + galeria de imagens
   const canWorker = 'Worker' in window && /^https?:$/.test(location.protocol);
 
   /** Processa XML (de URL ou texto) no worker; fallback no main thread. */

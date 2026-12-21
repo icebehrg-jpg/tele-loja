@@ -122,12 +122,6 @@
           <option value="name">Nome de A a Z</option>
           <option value="stock">Maior estoque no site</option>
         </select>
-        <div class="viewswitch" role="group" aria-label="Visualização">
-          <input type="radio" class="btn-check" name="view" id="viewList" value="list" autocomplete="off">
-          <label for="viewList" title="Lista"><i class="bi bi-list"></i></label>
-          <input type="radio" class="btn-check" name="view" id="viewGrid" value="grid" autocomplete="off">
-          <label for="viewGrid" title="Grade"><i class="bi bi-grid"></i></label>
-        </div>
       </div>
     </div>
   </section>
@@ -144,31 +138,15 @@
       </div>
     </section>
 
-    <aside id="detail" class="offcanvas-xxl offcanvas-end detail-pane" tabindex="-1" aria-label="Detalhe do produto">
-      <div class="offcanvas-header d-xxl-none">
-        <h2 class="offcanvas-title h6 mb-0">Detalhe do produto</h2>
+    <!-- Produto: fixo na tela (≥ 1200 px) ou painel sobreposto (< 1200 px) -->
+    <section id="detail" class="offcanvas-xl offcanvas-end detail-pane" tabindex="-1" aria-label="Produto selecionado">
+      <div class="offcanvas-header d-xl-none">
+        <h2 class="offcanvas-title h6 mb-0">Produto</h2>
         <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#detail" aria-label="Fechar"></button>
       </div>
       <div class="offcanvas-body" id="detailBody"></div>
-    </aside>
+    </section>
   </main>
-
-  <!-- ===================== RESUMO (Alt+W) ===================== -->
-  <div class="modal fade" id="quickModal" tabindex="-1" aria-labelledby="quickTitle" aria-hidden="true">
-    <div class="modal-dialog modal-xl modal-dialog-scrollable modal-fullscreen-lg-down">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h2 class="modal-title" id="quickTitle">Resumo do produto</h2>
-          <div class="ms-auto d-flex gap-1 me-2">
-            <button class="btn btn-sm btn-light border" id="quickPrev" type="button" title="Anterior (←)" aria-label="Produto anterior"><i class="bi bi-chevron-left"></i></button>
-            <button class="btn btn-sm btn-light border" id="quickNext" type="button" title="Próximo (→)" aria-label="Próximo produto"><i class="bi bi-chevron-right"></i></button>
-          </div>
-          <button type="button" class="btn-close ms-0" data-bs-dismiss="modal" aria-label="Fechar"></button>
-        </div>
-        <div class="modal-body" id="quickBody"></div>
-      </div>
-    </div>
-  </div>
 
   <!-- ===================== ATALHOS ===================== -->
   <div class="modal fade" id="shortcutsModal" tabindex="-1" aria-labelledby="shortcutsTitle" aria-hidden="true">
@@ -180,9 +158,9 @@
           <table class="table table-sm align-middle mb-0 shortcuts">
             <tbody>
               <tr><td><kbd>/</kbd> ou <kbd>F2</kbd></td><td>Ir para a busca</td></tr>
-              <tr><td><kbd>Enter</kbd></td><td>Pesquisar; repetido, abre o resumo do item selecionado</td></tr>
-              <tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>PgUp</kbd> <kbd>PgDn</kbd></td><td>Navegar nos resultados</td></tr>
-              <tr><td><kbd>Alt</kbd> + <kbd>W</kbd></td><td>Resumo do produto (foto, descrição, EAN)</td></tr>
+              <tr><td><kbd>Enter</kbd></td><td>Pesquisar</td></tr>
+              <tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>PgUp</kbd> <kbd>PgDn</kbd></td><td>Trocar de produto (o painel atualiza na hora)</td></tr>
+              <tr><td><kbd>Alt</kbd> + <kbd>W</kbd></td><td>Expandir o produto em tela cheia (repita para voltar)</td></tr>
               <tr><td><kbd>Alt</kbd> + <kbd>N</kbd></td><td>Nova consulta (limpa busca e resultados)</td></tr>
               <tr><td><kbd>Alt</kbd> + <kbd>1</kbd> a <kbd>6</kbd></td><td>Tudo, Código, EAN, Marca, Descrição, Referência</td></tr>
               <tr><td><kbd>Esc</kbd></td><td>Limpar o campo de busca</td></tr>

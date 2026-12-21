@@ -1,9 +1,10 @@
 /* =========================================================================
  * App — controlador de UI
- *  • Abre direto na tela de consulta. Nada é listado até o Enter.
- *  • O catálogo carrega em segundo plano (worker + cache IndexedDB); se o
- *    Enter vier antes, a busca espera e roda assim que terminar.
- *  • Filtros em barra superior, aplicados sobre o resultado da busca.
+ *  • Tela única: lista compacta à esquerda, produto completo à direita
+ *    (foto, preço, códigos, código de barras, descrição e estoque por loja).
+ *  • Nada é listado até o Enter. O catálogo carrega em segundo plano
+ *    (worker + cache IndexedDB); um Enter antecipado fica na fila.
+ *  • Filtros na barra superior, aplicados sobre o resultado da busca.
  *  • Estado único → render por template string → delegação de eventos.
  * ========================================================================= */
 (() => {
@@ -31,8 +32,7 @@
     q: '', mode: 'all', lastRun: null,
     filters: { inStock: false, brands: new Set(), depts: new Set(), min: null, max: null },
     sort: 'rel',
-    view: U.store.get('view', 'list'),
-    results: [], tokens: [], facets: null, rendered: 0, sel: -1,
+    results: [], tokens: [], facets: null, rendered: 0, sel: -1, imgIdx: 0,
     myStore: U.store.get('myStore', '0162'),
     stockView: { onlyWith: false, text: '' },
     brandText: ''
@@ -40,6 +40,7 @@
 
   /* ---------------- Elementos ---------------- */
   const el = {
+    body: document.body,
     form: $('#searchForm'), input: $('#searchInput'), tabs: $('#modeTabs'),
     feedStatus: $('#feedStatus'), feedInfo: $('#feedInfo'), banner: $('#sourceBanner'),
     scroller: $('#resultsScroller'), results: $('#results'), sentinel: $('#sentinel'), empty: $('#emptyState'),
@@ -48,13 +49,13 @@
     btnDept: $('#btnDept'), btnBrand: $('#btnBrand'), btnPrice: $('#btnPrice'),
     fMin: $('#fMin'), fMax: $('#fMax'), fInStock: $('#fInStock'), inStockCount: $('#inStockCount'),
     detail: $('#detail'), detailBody: $('#detailBody'), myStore: $('#myStore'),
-    quickModal: $('#quickModal'), quickBody: $('#quickBody'), quickTitle: $('#quickTitle'),
     file: $('#feedFile'), drop: $('#dropZone')
   };
 
-  const isWide = () => matchMedia('(min-width: 1400px)').matches;
+  const isWide = () => matchMedia('(min-width: 1200px)').matches;
   const selected = () => state.results[state.sel] || null;
   const imgOf = (p) => p.img || PLACEHOLDER;
+  const imagesOf = (p) => (p.imgs && p.imgs.length ? p.imgs : [imgOf(p)]);
 
   /* =====================================================================
    * Preço e disponibilidade
@@ -81,7 +82,7 @@
    * Catálogo (segundo plano)
    * ===================================================================== */
   const spin = '<span class="spinner-border spinner-border-sm"></span>';
-  function setStatus(html) { el.feedStatus.innerHTML = html; }
+  const setStatus = (html) => { el.feedStatus.innerHTML = html; };
 
   function onProgress(p) {
     if (p.stage === 'parse') return setStatus(`${spin} Organizando produtos`);
@@ -129,7 +130,7 @@
     el.banner.hidden = res.source !== 'demo';
     if (res.source === 'demo') {
       el.banner.innerHTML = `<i class="bi bi-info-circle-fill"></i>
-        <span class="banner-long">Catálogo de demonstração. O navegador não pode baixar o feed do Merchant Center direto (bloqueio CORS): rode <code>node server/proxy.mjs</code> ou carregue o XML.</span><span class="banner-short">Catálogo de demonstração</span>
+        <span class="banner-long">Catálogo de demonstração. O navegador não pode baixar o feed do Merchant Center direto (bloqueio CORS): rode <code>npm start</code> ou carregue o XML.</span><span class="banner-short">Catálogo de demonstração</span>
         <span class="ms-auto d-flex gap-2">
           <label for="feedFile" class="btn btn-sm btn-primary mb-0"><i class="bi bi-upload"></i> Carregar XML</label>
           <button class="btn btn-sm btn-outline-secondary" type="button" data-action="retry-feed">Tentar de novo</button>
@@ -146,7 +147,6 @@
   function submitSearch() {
     const q = el.input.value.trim();
     if (!q) { el.input.focus(); U.toast('Digite o que deseja pesquisar', 'secondary', 'search'); return; }
-    if (`${state.mode}|${q}` === state.lastRun && state.results.length) return openQuick();
     state.q = q;
     resetFilters(); // marcas e departamentos dependem do novo resultado
     if (!state.ready) {
@@ -162,6 +162,7 @@
   function newSearch() {
     el.input.value = state.q = '';
     state.results = []; state.sel = -1; state.lastRun = null; state.facets = null;
+    el.body.classList.remove('focus-detail');
     resetFilters();
     renderIdle();
     renderDetailEmpty();
@@ -188,7 +189,9 @@
     renderResults();
 
     let idx = 0;
-    if (keepSel && prevId) { const i = state.results.findIndex((p) => p.id === prevId); if (i >= 0) idx = i; }
+    const wantId = (keepSel && prevId) || state.initialId;
+    state.initialId = null;
+    if (wantId) { const i = state.results.findIndex((p) => p.id === wantId); if (i >= 0) idx = i; }
     if (state.results.length) select(idx, { scroll: false });
     else { state.sel = -1; renderDetailEmpty(); }
 
@@ -209,6 +212,8 @@
   function syncUrl() {
     const sp = new URLSearchParams({ q: state.q });
     if (state.mode !== 'all') sp.set('modo', state.mode);
+    const id = selected()?.id;
+    if (id) sp.set('id', id);
     history.replaceState(null, '', `?${sp}`);
   }
 
@@ -218,7 +223,6 @@
     U.store.set('recent', list.slice(0, 6));
   }
 
-  /** Estado antes da primeira busca: orientação + pesquisas recentes */
   function renderIdle() {
     const recent = U.store.get('recent', []);
     el.filterbar.classList.add('is-idle');
@@ -283,39 +287,25 @@
   }
 
   /* =====================================================================
-   * Resultados (render incremental)
+   * Lista de resultados (compacta, render incremental)
    * ===================================================================== */
   const hl = (text, on) => (on ? highlight(text, state.tokens) : esc(text));
 
   function rowHtml(p, i) {
     const m = state.mode, all = m === 'all';
     const st = siteStock(p);
-    return `<div class="row-p${i === state.sel ? ' is-selected' : ''}" role="option" id="opt-${i}" data-idx="${i}" aria-selected="${i === state.sel}" title="Abrir resumo">
-      <img class="thumb" src="${esc(imgOf(p))}" alt="" loading="lazy" decoding="async" width="64" height="64">
-      <div class="p-info min-w-0">
+    return `<div class="row-p${i === state.sel ? ' is-selected' : ''}" role="option" id="opt-${i}" data-idx="${i}" aria-selected="${i === state.sel}">
+      <img class="thumb" src="${esc(imgOf(p))}" alt="" loading="lazy" decoding="async" width="48" height="48">
+      <div class="min-w-0">
         <p class="p-name">${hl(p.name, all || m === 'desc')}</p>
-        <div class="p-sub"><span><b>${hl(p.brand, all || m === 'brand')}</b></span><span>${esc(p.emb)}</span><span>${esc(p.dept)}</span></div>
-        <div class="p-codes"><span>Cód. <b>${hl(p.id, all || m === 'id')}</b></span><span>EAN ${hl(p.gtin, all || m === 'gtin')}</span><span>Ref. ${hl(p.mpn, all || m === 'mpn')}</span></div>
+        <div class="p-codes"><span>Cód. <b>${hl(p.id, all || m === 'id')}</b></span><span>EAN ${hl(p.gtin, all || m === 'gtin')}</span>${p.mpn && p.mpn !== p.id ? `<span>Ref. ${hl(p.mpn, all || m === 'mpn')}</span>` : ''}</div>
+        <div class="p-meta"><b>${hl(p.brand, all || m === 'brand')}</b>${p.emb ? `<span>${esc(p.emb)}</span>` : ''}<span><span class="dot ${st.cls}"></span>${st.text}</span></div>
       </div>
-      <div class="p-stock"><span class="dot ${st.cls}"></span>${st.text}</div>
-      ${priceHtml(p)}
-      <i class="bi bi-chevron-right p-go" aria-hidden="true"></i>
-    </div>`;
-  }
-
-  function cardHtml(p, i) {
-    const all = state.mode === 'all';
-    return `<div class="card-p${i === state.sel ? ' is-selected' : ''}" role="option" id="opt-${i}" data-idx="${i}" aria-selected="${i === state.sel}">
-      ${!p.avail ? '<span class="badge-out">Indisponível no site</span>' : ''}
-      <div class="img-wrap"><img src="${esc(imgOf(p))}" alt="" loading="lazy" decoding="async"></div>
-      <p class="p-name">${hl(p.name, all || state.mode === 'desc')}</p>
-      <div class="p-codes"><span>Cód. <b>${hl(p.id, all || state.mode === 'id')}</b></span><span>${esc(p.brand)}</span></div>
       ${priceHtml(p)}
     </div>`;
   }
 
   function renderResults() {
-    el.results.className = `results ${state.view === 'grid' ? 'is-grid' : 'is-list'}`;
     el.results.innerHTML = '';
     state.rendered = 0;
     el.scroller.scrollTop = 0;
@@ -339,9 +329,8 @@
   function appendBatch(upTo = 0) {
     const end = Math.min(state.results.length, Math.max(state.rendered + C.pageSize, upTo + 1));
     if (end <= state.rendered) return;
-    const tpl = state.view === 'grid' ? cardHtml : rowHtml;
     let html = '';
-    for (let i = state.rendered; i < end; i++) html += tpl(state.results[i], i);
+    for (let i = state.rendered; i < end; i++) html += rowHtml(state.results[i], i);
     el.results.insertAdjacentHTML('beforeend', html);
     state.rendered = end;
   }
@@ -351,7 +340,7 @@
   }, { root: el.scroller, rootMargin: '600px' }).observe(el.sentinel);
 
   /* =====================================================================
-   * Seleção
+   * Seleção → painel do produto
    * ===================================================================== */
   let detailFrame = 0;
   function select(idx, { scroll = true, open = false } = {}) {
@@ -360,56 +349,95 @@
     if (idx >= state.rendered) appendBatch(idx);
     const prev = document.getElementById(`opt-${state.sel}`);
     if (prev) { prev.classList.remove('is-selected'); prev.setAttribute('aria-selected', 'false'); }
+    const changed = idx !== state.sel;
     state.sel = idx;
+    if (changed) state.imgIdx = 0;
     const cur = document.getElementById(`opt-${idx}`);
     if (cur) { cur.classList.add('is-selected'); cur.setAttribute('aria-selected', 'true'); if (scroll) cur.scrollIntoView({ block: 'nearest' }); }
     el.input.setAttribute('aria-activedescendant', `opt-${idx}`);
     cancelAnimationFrame(detailFrame);
-    detailFrame = requestAnimationFrame(() => renderDetail(state.results[idx]));
+    detailFrame = requestAnimationFrame(() => { renderDetail(state.results[idx]); syncUrl(); });
     if (open && !isWide()) bootstrap.Offcanvas.getOrCreateInstance(el.detail).show();
   }
 
-  /* =====================================================================
-   * Detalhe + estoque nas lojas (loja e quantidade)
-   * ===================================================================== */
   function renderDetailEmpty() {
-    el.detailBody.innerHTML = '<div class="empty-state"><i class="bi bi-box-seam"></i><span>Os detalhes e o estoque nas lojas aparecem aqui quando você seleciona um produto.</span></div>';
+    el.detailBody.innerHTML = '<div class="empty-state"><i class="bi bi-box-seam"></i><strong>Nenhum produto selecionado</strong><span>Pesquise e escolha um item da lista: foto, preço, códigos, descrição e estoque por loja aparecem aqui.</span></div>';
   }
 
   const codeCell = (label, value) => `<div class="d-code"><dt>${label}</dt><dd>${value
     ? `<button class="code-copy" data-copy="${esc(value)}" title="Copiar ${label.toLowerCase()}"><span>${esc(value)}</span><i class="bi bi-copy"></i></button>`
     : '<span class="text-body-secondary">—</span>'}</dd></div>`;
+  const plainCell = (label, value) => `<div class="d-code"><dt>${label}</dt><dd>${esc(value || '—')}</dd></div>`;
+
+  function formatDescription(text) {
+    const plain = (text || '')
+      .replace(/<\s*br\s*\/?>/gi, '\n').replace(/<\/(p|div|h\d)>/gi, '\n').replace(/<li[^>]*>/gi, '\n- ')
+      .replace(/<hr[^>]*>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ');
+    const lines = plain.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    let html = '', inList = false;
+    for (const line of lines) {
+      const bullet = /^[-•*·]\s*(.+)$/.exec(line);
+      if (bullet) { if (!inList) { html += '<ul>'; inList = true; } html += `<li>${esc(bullet[1])}</li>`; continue; }
+      if (inList) { html += '</ul>'; inList = false; }
+      html += /:$/.test(line) && line.length < 60 ? `<h4>${esc(line.replace(/:$/, ''))}</h4>` : `<p>${esc(line)}</p>`;
+    }
+    return (inList ? html + '</ul>' : html) || '<p class="text-body-secondary">O feed não traz descrição para este item.</p>';
+  }
 
   function renderDetail(p) {
     if (!p) return renderDetailEmpty();
     const stock = StockService.forProduct(p);
+    const mine = stock.rows.find((r) => r.store.code === state.myStore);
     const st = siteStock(p);
-    el.detailBody.innerHTML = `<div class="d-wrap" data-id="${esc(p.id)}">
-      <header class="d-head">
-        <div class="d-top">
-          <button class="d-img" data-act="quick" title="Abrir resumo (Alt+W)" aria-label="Abrir resumo"><img src="${esc(imgOf(p))}" alt="" decoding="async"></button>
-          <div class="min-w-0">
-            <div class="d-crumb">${esc(p.path.join(' › ') || p.dept)}</div>
-            <h2 class="d-title">${esc(p.name)}</h2>
-            <div class="d-brand"><b>${esc(p.brand)}</b>, ${esc(p.emb)}</div>
-          </div>
+    const imgs = imagesOf(p);
+    const svg = Barcode.ean13Svg(p.gtin);
+    const focus = el.body.classList.contains('focus-detail');
+    el.detailBody.innerHTML = `<article class="pd" data-id="${esc(p.id)}">
+      <header class="pd-head">
+        <div class="pd-gallery">
+          <div class="pd-img" id="pdImg"><img src="${esc(imgs[Math.min(state.imgIdx, imgs.length - 1)])}" alt="${esc(p.name)}" decoding="async"></div>
+          <div class="pd-barcode" title="Código de barras de venda">${svg || `<span class="no-ean">${p.gtin ? 'EAN fora do padrão EAN-13' : 'Sem EAN no feed'}</span>`}</div>
+          ${imgs.length > 1 ? `<div class="pd-thumbs">${imgs.map((u, i) => `<button type="button" data-img="${i}" aria-current="${i === state.imgIdx}" aria-label="Foto ${i + 1}"><img src="${esc(u)}" alt="" loading="lazy"></button>`).join('')}</div>` : ''}
         </div>
-        <div class="d-price">
-          ${priceHtml(p, { large: true })}
-          <div class="d-side">
-            <div class="d-site"><span class="dot ${st.cls}"></span>${st.text}</div>
-            <div class="d-actions">
-              <button class="btn btn-sm btn-primary" data-act="quick" title="Alt+W"><i class="bi bi-card-text"></i> Resumo</button>
-              ${p.link ? `<a class="btn btn-sm btn-outline-secondary" href="${esc(p.link)}" target="_blank" rel="noopener" title="Abrir no site" aria-label="Abrir no site"><i class="bi bi-box-arrow-up-right"></i></a>` : ''}
+
+        <div class="pd-info">
+          <div class="pd-topline">
+            <div class="pd-crumb" title="${esc(p.path.join(' › '))}">${esc(p.path.join(' › ') || p.dept)}</div>
+            <div class="pd-tools">
+              <button class="tbtn" data-nav="-1" title="Produto anterior (↑)" aria-label="Produto anterior" ${state.sel <= 0 ? 'disabled' : ''}><i class="bi bi-chevron-up"></i></button>
+              <button class="tbtn" data-nav="1" title="Próximo produto (↓)" aria-label="Próximo produto" ${state.sel >= state.results.length - 1 ? 'disabled' : ''}><i class="bi bi-chevron-down"></i></button>
+              <button class="tbtn d-none d-xl-inline-flex" data-act="focus" title="${focus ? 'Mostrar a lista' : 'Expandir o produto'} (Alt+W)"><i class="bi bi-${focus ? 'layout-sidebar' : 'arrows-angle-expand'}"></i></button>
+              <button class="tbtn" data-copy="${esc(`${p.id} - ${p.name} - ${fmtBRL(p.price)}`)}" title="Copiar código, nome e preço"><i class="bi bi-clipboard"></i></button>
+              ${p.link ? `<a class="tbtn" href="${esc(p.link)}" target="_blank" rel="noopener" title="Abrir no site"><i class="bi bi-box-arrow-up-right"></i> Site</a>` : ''}
             </div>
           </div>
+          <h2 class="pd-title">${esc(p.name)}</h2>
+          <div class="pd-brand"><span>Marca <b>${esc(p.brand || '—')}</b></span>${p.emb ? `<span>Embalagem <b>${esc(p.emb)}</b></span>` : ''}</div>
+
+          <div class="pd-buy">
+            ${priceHtml(p, { large: true })}
+            <div class="pd-avail">
+              <span><span class="dot ${st.cls}"></span>${st.text}</span>
+              <span><i class="bi bi-shop me-1"></i><strong>${fmtInt(stock.total)} un</strong> em ${stock.withStock} lojas</span>
+              ${mine ? `<span class="mine"><i class="bi bi-star-fill me-1 text-primary"></i>Loja ${esc(state.myStore)}: <strong>${fmtInt(mine.qty)} un</strong></span>` : ''}
+            </div>
+          </div>
+
+          <dl class="pd-codes">
+            ${codeCell('Código Kalunga', p.id)}${codeCell('EAN', p.gtin)}${codeCell('Referência', p.mpn)}
+            ${plainCell('Embalagem', p.emb)}${plainCell('Peso para frete', p.weight)}${plainCell('Departamento', p.dept)}
+          </dl>
         </div>
-        <dl class="d-codes">${codeCell('Código', p.id)}${codeCell('EAN', p.gtin)}${codeCell('Referência', p.mpn)}${codeCell('Embalagem', p.emb)}</dl>
       </header>
 
-      <section class="d-stock" aria-label="Estoque nas lojas">
-        <div class="d-stock-top">
-          <div class="d-section-head"><h3>Estoque nas lojas</h3><span>${fmtInt(stock.total)} un em ${stock.withStock} lojas</span></div>
+      <div class="pd-body">
+        <section class="card-s" aria-label="Descrição">
+          <div class="card-s-head"><h3>Descrição</h3></div>
+          <div class="pd-desc">${formatDescription(p.desc)}</div>
+        </section>
+
+        <section class="card-s" aria-label="Estoque nas lojas">
+          <div class="card-s-head"><h3>Estoque nas lojas</h3><span>${fmtInt(stock.total)} un em ${stock.withStock} lojas</span></div>
           <div class="stock-tools">
             <input type="search" class="form-control form-control-sm" id="stockSearch" placeholder="Buscar loja" value="${esc(state.stockView.text)}" aria-label="Buscar loja">
             <div class="form-check form-switch mb-0 text-nowrap small">
@@ -418,10 +446,10 @@
             </div>
           </div>
           <div class="stock-row stock-head"><span>Loja</span><span>Quantidade</span></div>
-        </div>
-        <div class="stock-list" id="stockList">${stockListHtml(stock)}</div>
-      </section>
-    </div>`;
+          <div class="stock-list" id="stockList">${stockListHtml(stock)}</div>
+        </section>
+      </div>
+    </article>`;
   }
 
   function stockListHtml(stock) {
@@ -444,60 +472,11 @@
     const list = $('#stockList'); if (list) list.innerHTML = stockListHtml(StockService.forProduct(p));
   }
 
-  /* =====================================================================
-   * Resumo (Alt+W)
-   * ===================================================================== */
-  function formatDescription(text) {
-    const plain = (text || '')
-      .replace(/<\s*br\s*\/?>/gi, '\n').replace(/<\/(p|div|h\d)>/gi, '\n').replace(/<li[^>]*>/gi, '\n- ')
-      .replace(/<hr[^>]*>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ');
-    const lines = plain.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    let html = '', inList = false;
-    for (const line of lines) {
-      const bullet = /^[-•*·]\s*(.+)$/.exec(line);
-      if (bullet) { if (!inList) { html += '<ul>'; inList = true; } html += `<li>${esc(bullet[1])}</li>`; continue; }
-      if (inList) { html += '</ul>'; inList = false; }
-      html += /:$/.test(line) && line.length < 60 ? `<h3>${esc(line.replace(/:$/, ''))}</h3>` : `<p>${esc(line)}</p>`;
-    }
-    return (inList ? html + '</ul>' : html) || '<p class="text-body-secondary">O feed não traz descrição para este item.</p>';
-  }
-
-  function openQuick(p = selected()) {
-    if (!p) return U.toast('Selecione um produto primeiro', 'secondary');
-    const stock = StockService.forProduct(p);
-    const mine = stock.rows.find((r) => r.store.code === state.myStore);
-    const st = siteStock(p);
-    const svg = Barcode.ean13Svg(p.gtin);
-    el.quickTitle.textContent = p.name;
-    el.quickBody.innerHTML = `<div class="qv-grid">
-      <aside class="qv-media">
-        <div class="qv-img" id="qvImg"><img src="${esc(imgOf(p))}" alt="${esc(p.name)}"></div>
-        <div class="barcode-box"><div class="small mb-1" style="color:#555"><i class="bi bi-upc"></i> Código de barras de venda</div>${svg || `<div class="fs-5 fw-semibold">${esc(p.gtin || 'Sem EAN no feed')}</div>`}</div>
-      </aside>
-      <div class="qv-main">
-        <div class="qv-fixed">
-          <div class="d-crumb">${esc(p.path.join(' › '))}</div>
-          <div class="qv-price">${priceHtml(p, { large: true })}
-            <div class="qv-stock"><div><span class="dot ${st.cls}"></span>${st.text}</div>
-              <div>${fmtInt(stock.total)} un em ${stock.withStock} lojas${mine ? `, <strong>${fmtInt(mine.qty)} na loja ${esc(state.myStore)}</strong>` : ''}</div></div>
-          </div>
-          <dl class="qv-codes">
-            ${codeCell('Código Kalunga', p.id)}${codeCell('EAN', p.gtin)}${codeCell('Referência', p.mpn)}
-            <div class="d-code"><dt>Marca</dt><dd>${esc(p.brand)}</dd></div>
-            <div class="d-code"><dt>Embalagem</dt><dd>${esc(p.emb || '—')}</dd></div>
-            <div class="d-code"><dt>Peso para frete</dt><dd>${esc(p.weight || '—')}</dd></div>
-          </dl>
-          <div class="d-flex gap-2 flex-wrap">
-            <button class="btn btn-outline-secondary btn-sm" data-copy="${esc(`${p.id} - ${p.name} - ${fmtBRL(p.price)}`)}"><i class="bi bi-copy"></i> Copiar resumo</button>
-            ${p.link ? `<a class="btn btn-outline-secondary btn-sm" href="${esc(p.link)}" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right"></i> Abrir no site</a>` : ''}
-            <button class="btn btn-outline-primary btn-sm d-xxl-none" data-act="stock"><i class="bi bi-shop"></i> Estoque nas lojas</button>
-          </div>
-        </div>
-        <h3 class="qv-desc-title">Descrição</h3>
-        <div class="qv-desc">${formatDescription(p.desc)}</div>
-      </div>
-    </div>`;
-    bootstrap.Modal.getOrCreateInstance(el.quickModal).show();
+  function toggleFocus() {
+    if (!selected()) return;
+    if (!isWide()) { bootstrap.Offcanvas.getOrCreateInstance(el.detail).toggle(); return; }
+    el.body.classList.toggle('focus-detail');
+    renderDetail(selected());
   }
 
   /* =====================================================================
@@ -531,22 +510,31 @@
     for (const inp of [el.fMin, el.fMax]) inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#priceApply').click(); } });
     el.clear.addEventListener('click', () => { resetFilters(); runSearch({ keepSel: true }); });
 
-    for (const r of document.querySelectorAll('input[name="view"]')) {
-      r.checked = r.value === state.view;
-      r.addEventListener('change', () => { state.view = r.value; U.store.set('view', state.view); if (!state.results.length) return; const s = state.sel; renderResults(); if (s >= 0) select(s); });
-    }
-
-    // Resultados
-    // Clique em qualquer ponto da linha/card: seleciona e abre o resumo
+    // Lista: clique seleciona e mostra o produto (em tela pequena abre o painel)
     el.results.addEventListener('click', (e) => {
       const row = e.target.closest('[data-idx]'); if (!row) return;
-      const idx = +row.dataset.idx;
-      select(idx, { scroll: false });
-      openQuick(state.results[idx]);
+      select(+row.dataset.idx, { scroll: false, open: true });
     });
 
-    // Detalhe
-    el.detailBody.addEventListener('click', (e) => { if (e.target.closest('[data-act="quick"]')) openQuick(); });
+    // Painel do produto
+    el.detailBody.addEventListener('click', (e) => {
+      const nav = e.target.closest('[data-nav]');
+      if (nav) return select(state.sel + +nav.dataset.nav);
+      if (e.target.closest('[data-act="focus"]')) return toggleFocus();
+      const t = e.target.closest('[data-img]');
+      if (t) {
+        state.imgIdx = +t.dataset.img;
+        const p = selected(); const imgs = imagesOf(p);
+        $('#pdImg img').src = imgs[state.imgIdx];
+        for (const b of el.detailBody.querySelectorAll('[data-img]')) b.setAttribute('aria-current', String(+b.dataset.img === state.imgIdx));
+      }
+    });
+    el.detailBody.addEventListener('mousemove', (e) => {
+      const box = e.target.closest('#pdImg'); if (!box) return;
+      const r = box.getBoundingClientRect();
+      box.style.setProperty('--zx', `${((e.clientX - r.left) / r.width) * 100}%`);
+      box.style.setProperty('--zy', `${((e.clientY - r.top) / r.height) * 100}%`);
+    });
     el.detailBody.addEventListener('input', U.debounce((e) => { if (e.target.id === 'stockSearch') { state.stockView.text = e.target.value; refreshStock(); } }, 80));
     el.detailBody.addEventListener('change', (e) => { if (e.target.id === 'stockOnly') { state.stockView.onlyWith = e.target.checked; refreshStock(); } });
 
@@ -560,24 +548,6 @@
       if (a === 'clear-filters') { resetFilters(); runSearch(); }
       if (a.startsWith('mode-')) setMode(a.slice(5));
     });
-
-    // Resumo: atalho para o painel de estoque em telas menores
-    el.quickBody.addEventListener('click', (e) => {
-      if (!e.target.closest('[data-act="stock"]')) return;
-      bootstrap.Modal.getInstance(el.quickModal)?.hide();
-      bootstrap.Offcanvas.getOrCreateInstance(el.detail).show();
-    });
-    el.quickBody.addEventListener('mousemove', (e) => {
-      const box = e.target.closest('#qvImg'); if (!box) return;
-      const r = box.getBoundingClientRect();
-      box.style.setProperty('--zx', `${((e.clientX - r.left) / r.width) * 100}%`);
-      box.style.setProperty('--zy', `${((e.clientY - r.top) / r.height) * 100}%`);
-    });
-    const step = (d) => { if (state.sel < 0) return; select(state.sel + d); openQuick(); };
-    $('#quickPrev').addEventListener('click', () => step(-1));
-    $('#quickNext').addEventListener('click', () => step(1));
-    el.quickModal.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1); });
-    el.quickModal.addEventListener('hidden.bs.modal', () => el.input.focus());
 
     // Catálogo
     $('#reloadFeed').addEventListener('click', () => loadFeed({ force: true }));
@@ -621,26 +591,25 @@
       const tgt = e.target;
       const typing = tgt.matches('input, textarea, select, [contenteditable]');
       const inSearch = tgt === el.input;
-      const modalOpen = document.querySelector('.modal.show');
+      if (document.querySelector('.modal.show')) return;
 
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
         const k = e.code;
-        if (k === 'KeyW') { e.preventDefault(); return modalOpen ? bootstrap.Modal.getInstance(el.quickModal)?.hide() : openQuick(); }
+        if (k === 'KeyW') { e.preventDefault(); return toggleFocus(); }
         if (k === 'KeyN') { e.preventDefault(); return newSearch(); }
         const n = /^Digit([1-6])$/.exec(k);
         if (n) { e.preventDefault(); return setMode(MODE_KEYS[+n[1] - 1]); }
       }
-      if (modalOpen) return;
       if ((e.key === '/' && !typing) || e.key === 'F2') { e.preventDefault(); el.input.focus(); el.input.select(); return; }
       if (e.key === '?' && !typing) { bootstrap.Modal.getOrCreateInstance('#shortcutsModal').show(); return; }
+      if (e.key === 'Escape' && el.body.classList.contains('focus-detail')) { e.preventDefault(); return toggleFocus(); }
       if (e.key === 'Escape' && inSearch && el.input.value) { e.preventDefault(); el.input.value = ''; return; }
 
       if (typing && !inSearch) return;
       if (!state.results.length || state.sel < 0) return;
       const nav = { ArrowDown: 1, ArrowUp: -1, PageDown: 10, PageUp: -10 };
-      if (state.view === 'grid' && !inSearch) { nav.ArrowRight = 1; nav.ArrowLeft = -1; }
       if (nav[e.key] != null) { e.preventDefault(); return select(state.sel + nav[e.key]); }
-      if (e.key === 'Enter' && !inSearch) { e.preventDefault(); return openQuick(); }
+      if (e.key === 'Enter' && !inSearch && !isWide()) { e.preventDefault(); bootstrap.Offcanvas.getOrCreateInstance(el.detail).show(); }
     });
   }
 
@@ -655,6 +624,7 @@
     const modo = sp.get('modo');
     setMode(modo && SearchEngine.MODES[modo] ? modo : 'all', { rerun: false, focus: true });
     loadFeed();
+    state.initialId = sp.get('id'); // link compartilhado abre no mesmo produto
     if (sp.get('q')) { el.input.value = sp.get('q'); submitSearch(); }
   }
 

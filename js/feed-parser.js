@@ -32,7 +32,8 @@
   /** "Nome, MPN, Marca - PT 50 FL" → { name, emb } */
   function splitTitle(title) {
     const t = title.replace(/^["'\s]+|["'\s]+$/g, '');
-    const m = /\s-\s([A-Z]{1,3}\s\d+(?:[.,]\d+)?\s?[A-Z]{1,3})\s*$/.exec(t);
+    // Aceita "… - PT 500 FL" e "… PT 500 FL" (títulos do feed real vêm sem o traço)
+    const m = /\s(?:-\s)?([A-Z]{1,3}\s\d+(?:[.,]\d+)?\s?[A-Z]{1,3})\s*$/.exec(t);
     return m ? { name: t.slice(0, m.index).trim(), emb: m[1] } : { name: t, emb: '' };
   }
 
@@ -54,6 +55,7 @@
         f.instAmount = am ? money(am[1]) : 0;
         continue;
       }
+      if (tag === 'additional_image_link') { (f.extraImgs ||= []).push(decode(m[3] || '')); continue; }
       if (f[tag] === undefined) f[tag] = decode(m[3] || '');
     }
     return f;
@@ -79,6 +81,7 @@
       desc: f.description || '',
       link: f.link || '',
       img: f.image_link || '',
+      imgs: [f.image_link, ...(f.extraImgs || [])].filter((u, i, a) => u && a.indexOf(u) === i).slice(0, 8),
       price,
       listPrice: money(f.price),
       instMonths: f.instMonths || 1,
